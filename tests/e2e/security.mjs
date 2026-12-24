@@ -1,0 +1,80 @@
+// Regras do banco vistas de fora do app: tenta burlar tudo direto pela API.
+// Uso: SUPABASE_URL=... SUPABASE_KEY=... [REALTIME=1] node tests/e2e/security.mjs
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { createClient } from '@supabase/supabase-js'
+
+const { SUPABASE_URL: url, SUPABASE_KEY: key, REALTIME } = process.env
+const stamp = Date.now().toString(36)
+const client = () => createClient(url, key, { auth: { persistSession: false, storageKey: randomUUID() } })
+const user = async (name) => {
+  const c = client()
+  const { data, error } = await c.auth.signUp({ email: `teste-${name}-${stamp}@example.com`, password: 'senha-de-teste-123', options: { data: { name } } })
+  if (error) throw error
+  assert.ok(data.session, 'cadastro deveria entrar direto')
+  return Object.assign(c, { uid: data.user.id })
+}
+const good = async (p) => { const r = await p; if (r.error) throw new Error(r.error.message); return r.data }
+const denied = async (p, what) => { const r = await p; assert.ok(r.error || (Array.isArray(r.data) && !r.data.length), `deveria negar: ${what}`); console.log('ok   negado:', what) }
+const today = new Date(Date.now() - 864e5).toISOString().slice(0, 10)
+
+const [ana, beto, intruso] = [await user('ana'), await user('beto'), await user('intruso')]
+const gid = await good(ana.rpc('create_group', { group_name: 'Teste' }))
+const [{ invite_code: code }] = await good(ana.from('groups').select('invite_code'))
+await good(beto.rpc('join_group', { code: code.toLowerCase() }))
+const other = await good(intruso.rpc('create_group', { group_name: 'Outro' }))
+const [otherCat] = await good(intruso.from('categories').select('id').limit(1))
+const exp = (o = {}) => ({ id: randomUUID(), group_id: gid, amount_cents: 15000, description: 'Feira', spent_on: today, ...o })
+
+const seen = []
+if (REALTIME) await new Promise((res, rej) => {
+  intruso.channel('x').on('postgres_changes', { event: '*', schema: 'public', table: 'expenses' }, (p) => seen.push(p))
+    .on('system', {}, (p) => p.extension === 'postgres_changes' && p.status === 'ok' && res()).subscribe((s) => /ERROR|TIMED/.test(s) && rej(new Error(s)))
+})
+
+const e = exp()
+const [saved] = await good(ana.from('expenses').insert(e).select())
+assert.equal(saved.user_id, ana.uid); console.log('ok   autoria vem da sessão')
+assert.equal((await good(beto.from('expenses').select('*'))).length, 1); console.log('ok   integrante vê o gasto')
+assert.equal((await ana.from('expenses').insert(e)).error.code, '23505'); console.log('ok   mesmo id não entra duas vezes')
+
+for (const t of ['groups', 'group_members', 'categories', 'expenses'])
+  await denied(intruso.from(t).select('*').eq(t === 'groups' ? 'id' : 'group_id', gid), `estranho lê ${t}`)
+await denied(intruso.from('profiles').select('*').eq('id', ana.uid), 'estranho lê perfil')
+await denied(intruso.from('expenses').insert(exp()), 'estranho lança no grupo')
+await denied(intruso.from('expenses').update({ amount_cents: 1 }).eq('id', e.id).select(), 'estranho edita gasto')
+await denied(intruso.from('group_members').insert({ group_id: gid, user_id: intruso.uid }), 'estranho se adiciona')
+await denied(intruso.rpc('join_group', { code: 'AAAAAAAA' }), 'código inventado')
+await denied(client().from('expenses').select('*'), 'sem login')
+await denied(client().rpc('create_group', { group_name: 'x' }), 'criar grupo sem login')
+await denied(beto.from('expenses').update({ amount_cents: 1 }).eq('id', e.id).select(), 'integrante edita gasto alheio')
+await denied(beto.from('expenses').delete().eq('id', e.id).select(), 'apagar linha do banco')
+await denied(beto.from('expenses').insert(exp({ user_id: ana.uid })), 'lançar em nome de outro')
+await denied(beto.from('group_members').update({ role: 'admin' }).eq('user_id', beto.uid).select(), 'autopromoção direta')
+await denied(beto.rpc('set_member_role', { gid, member: beto.uid, new_role: 'admin' }), 'autopromoção pela função')
+await denied(beto.rpc('remove_member', { gid, member: ana.uid }), 'integrante remove administrador')
+await denied(ana.rpc('set_member_role', { gid, member: ana.uid, new_role: 'member' }), 'grupo sem administrador')
+await denied(ana.rpc('leave_group', { gid }), 'único administrador sai')
+await denied(ana.from('expenses').insert(exp({ amount_cents: 0 })), 'valor zero')
+await denied(ana.from('expenses').insert(exp({ amount_cents: -100 })), 'valor negativo')
+await denied(ana.from('expenses').insert(exp({ description: '   ' })), 'descrição vazia')
+await denied(ana.from('expenses').insert(exp({ spent_on: '2099-01-01' })), 'data futura')
+await denied(ana.from('expenses').insert(exp({ category_id: otherCat.id })), 'categoria de outro grupo')
+
+await good(ana.rpc('set_member_role', { gid, member: beto.uid, new_role: 'viewer' }))
+await denied(beto.from('expenses').insert(exp()), 'somente leitura lança')
+await good(beto.rpc('leave_group', { gid })); await good(beto.rpc('join_group', { code }))
+await denied(beto.from('expenses').insert(exp()), 'sair e voltar não escapa do somente leitura')
+await good(ana.rpc('remove_member', { gid, member: beto.uid }))
+await denied(beto.from('expenses').select('*'), 'removido lê gastos')
+await denied(beto.rpc('join_group', { code }), 'removido volta com o código antigo')
+await good(ana.from('expenses').update({ deleted_at: new Date().toISOString() }).eq('id', e.id))
+const [gone] = await good(ana.from('expenses').update({ deleted_at: null }).eq('id', e.id).select())
+assert.ok(gone.deleted_at); console.log('ok   exclusão é definitiva')
+if (REALTIME) {
+  await good(intruso.from('expenses').insert(exp({ group_id: other })))
+  await new Promise((r) => setTimeout(r, 2500))
+  assert.deepEqual([...new Set(seen.map((p) => p.new.group_id))], [other]); console.log('ok   Realtime só entrega o próprio grupo')
+}
+console.log('FIM segurança')
+process.exit(0)
