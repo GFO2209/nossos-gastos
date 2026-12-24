@@ -6,7 +6,7 @@ const { chromium, devices } = createRequire(import.meta.url)('playwright')
 export { devices }
 export const URL = (process.env.APP_URL ?? 'http://localhost:4173') + '/'
 export const SHOTS = process.env.SHOTS
-export const stamp = Date.now().toString(36)
+export const stamp = Date.now().toString(36) + process.pid.toString(36) // suítes em paralelo não repetem e-mail
 export const PASS = 'senha-de-teste-123'
 export const browser = await chromium.launch()
 export const errors = []
