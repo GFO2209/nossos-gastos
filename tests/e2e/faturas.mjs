@@ -126,6 +126,24 @@ try {
   assert.equal(await b.getByLabel('Banco').inputValue(), 'Caixa'); await main(b, 'Fechar')
   ok('banco da dívida')
 
+  // limite: 5.000,00 no Roxinho, 85,00 em aberto; Laranjinha sem limite
+  await tab(b, 'Gastos')
+  const bar = b.getByRole('progressbar', { name: 'Limite usado de Roxinho' })
+  await b.getByText(/^R\$.85,00 de R\$.5\.000,00$/).waitFor(); assert.equal(await bar.getAttribute('aria-valuenow'), '2')
+  await add(b, '241500', 'Sofá', { cat: 'Roxinho' }); await b.getByText(/^R\$.2\.500,00 de R\$.5\.000,00$/).waitFor()
+  await b.waitForTimeout(700)
+  const half = await bar.evaluate((e) => e.firstElementChild.getBoundingClientRect().width / e.getBoundingClientRect().width)
+  assert.ok(Math.abs(half - 0.5) < 0.01); await bar.scrollIntoViewIfNeeded(); await b.waitForTimeout(3600); await b.evaluate(() => scrollTo(0, 330)); await shot(b, 'f22-limite')
+  await add(b, '300000', 'Cama', { cat: 'Roxinho' }); await b.getByText('110%').waitFor(); await b.waitForTimeout(700)
+  assert.equal(await bar.evaluate((e) => e.firstElementChild.getBoundingClientRect().width === e.getBoundingClientRect().width), true)
+  await tab(b, 'Configurações'); await b.getByRole('switch', { name: /^Valores do limite/ }).scrollIntoViewIfNeeded(); await shot(b, 'f23-opcao'); await b.getByRole('switch', { name: /^Valores do limite/ }).click()
+  await tab(b, 'Gastos'); await bar.waitFor(); assert.equal(await b.getByText(/ de R\$.5\.000,00$/).count(), 0)
+  await b.reload(); await bar.waitFor(); assert.equal(await b.getByText(/ de R\$.5\.000,00$/).count(), 0)
+  await b.evaluate(() => scrollTo(0, 330)); await shot(b, 'f24-sem-valores')
+  for (const n of ['Sofá', 'Cama']) { await b.getByRole('button', { name: new RegExp(`^Editar ${n}`) }).click(); await main(b, 'Excluir gasto'); await main(b, 'Excluir'); await b.getByRole('button', { name: new RegExp(`^Editar ${n}`) }).waitFor({ state: 'hidden' }) }
+  await main(b, 'Informar limite de Laranjinha'); await b.getByRole('button', { name: 'Editar Laranjinha' }).waitFor()
+  ok('barra do limite acompanha os gastos; valores aparecem ou somem pela configuração')
+
   const tiny = await device('320px', { viewport: { width: 320, height: 600 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, storageState: await b.context().storageState() })
   await tiny.goto(URL); await is(tiny, 'owed', 'R$ 115,00'); await shot(tiny, 'f15-320')
   await tab(tiny, 'Cartões'); await is(tiny, 'committed', 'R$ 115,00'); await shot(tiny, 'f16-320-faturas'); await tiny.getByRole('radio', { name: 'Cartões' }).click(); await shot(tiny, 'f17-320-cartoes')

@@ -1,10 +1,11 @@
 import { ChevronRight } from 'lucide-react'
-import { commitments, daysBetween, formatBRL, formatDate, formatMoment, monthLabel, monthOf, sumCents, totalsByUser, type Bill, type Expense } from '../lib/logic.ts'
-import type { Group, State, User } from '../lib/store.ts'
+import { commitments, daysBetween, formatBRL, formatDate, formatMoment, monthLabel, monthOf, sumCents, totalsByUser, usedLimit, type Bill, type Expense } from '../lib/logic.ts'
+import type { Card, Group, State, User } from '../lib/store.ts'
+import { getShowLimits } from '../lib/theme.ts'
 import { Empty, ExpenseRow, memberColor, Page } from './common.tsx'
 
-export function Home({ s, user, group, expenses, bills, today, onEdit, onAll, onBills }: {
-  s: State; user: User; group: Group; expenses: Expense[]; today: string; onEdit: (e: Expense) => void; onAll: () => void; bills: Bill[]; onBills: () => void
+export function Home({ s, user, group, expenses, bills, today, onEdit, onAll, onBills, onCards }: {
+  s: State; user: User; group: Group; expenses: Expense[]; today: string; onEdit: (e: Expense) => void; onAll: () => void; bills: Bill[]; onBills: () => void; onCards: () => void
 }) {
   const month = monthOf(today)
   const list = expenses.filter((e) => monthOf(e.spent_on) === month)
@@ -12,6 +13,7 @@ export function Home({ s, user, group, expenses, bills, today, onEdit, onAll, on
   const byUser = totalsByUser(list)
   const people = s.members.filter((m) => m.active || byUser.has(m.id))
   const credit = new Set(s.cards.filter((c) => c.kind === 'credit').map((c) => c.id))
+  const cards = s.cards.filter((c) => c.kind === 'credit' && !c.archived)
   const due = commitments(bills, today)
   const days = due.next ? daysBetween(today, due.next.due_on) : 0
   // inclui exclusões: a data é a mesma em todos os aparelhos
@@ -40,6 +42,15 @@ export function Home({ s, user, group, expenses, bills, today, onEdit, onAll, on
         </ul>
         {updated && <p className="mt-3 border-t border-line pt-3 text-[13px] text-muted">Última atualização: {formatMoment(updated)}</p>}
       </section>
+
+      {cards.length > 0 && (
+        <section className="card mt-4 px-5 py-4">
+          <h2 className="text-[13px] font-semibold text-muted">LIMITE DOS CARTÕES</h2>
+          <ul className="grid grid-cols-1 gap-4 pt-3" aria-label="Limite dos cartões">
+            {cards.map((c) => <LimitBar key={c.id} card={c} used={usedLimit(bills, c.id)} onSet={group.role === 'viewer' ? undefined : onCards} />)}
+          </ul>
+        </section>
+      )}
 
       {credit.size > 0 && (
         <section className="card mt-4 px-5 py-4" aria-label="Resumo financeiro">
@@ -81,3 +92,27 @@ export function Home({ s, user, group, expenses, bills, today, onEdit, onAll, on
 const Line = ({ label, value, id, danger }: { label: string; value: string; id?: string; danger?: boolean }) => (
   <div className={`flex justify-between gap-3 py-0.5 ${danger ? 'text-danger' : ''}`}><dt>{label}</dt><dd className="money font-semibold" data-testid={id}>{value}</dd></div>
 )
+
+function LimitBar({ card: c, used, onSet }: { card: Card; used: number; onSet?: () => void }) {
+  if (!c.limit_cents) return (
+    <li className="flex items-center justify-between gap-3">
+      <span className="min-w-0 truncate font-medium">{c.name}</span>
+      {onSet ? <button className="-my-2 h-11 shrink-0 text-[15px] text-accent" aria-label={`Informar limite de ${c.name}`} onClick={onSet}>Informar limite</button> : <span className="text-[15px] text-muted">Sem limite informado</span>}
+    </li>
+  )
+  const percent = Math.round((used / c.limit_cents) * 100)
+  const over = used > c.limit_cents
+  const values = `${formatBRL(used)} de ${formatBRL(c.limit_cents)}`
+  return (
+    <li>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="min-w-0 truncate font-medium">{c.name}</span>
+        <span className={`shrink-0 text-[15px] tabular-nums ${over ? 'font-semibold text-danger' : 'text-muted'}`}>{percent}%</span>
+      </div>
+      <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-sunken" role="progressbar" aria-label={`Limite usado de ${c.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, percent)} aria-valuetext={values}>
+        {used > 0 && <div className="h-full min-w-2.5 rounded-full ring-1 ring-ink/25 transition-[width] duration-500 ring-inset" style={{ width: `${Math.min(100, (used / c.limit_cents) * 100)}%`, background: over ? 'var(--danger)' : c.color }} />}
+      </div>
+      {getShowLimits() && <p className="mt-1.5 text-[15px] text-muted tabular-nums">{values}</p>}
+    </li>
+  )
+}

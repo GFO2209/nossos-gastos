@@ -6,7 +6,7 @@ import {
   archiveCard, archiveCategory, createGroup, leaveGroup, notify, openGroup, removeMember, renameGroup, renameMe, rotateInvite,
   saveCard, saveCategory, setRole, signOut, type Card, type Category, type Group, type Member, type State, type User,
 } from '../lib/store.ts'
-import { getTheme, setTheme, type Theme } from '../lib/theme.ts'
+import { getShowLimits, getTheme, setShowLimits, setTheme, type Theme } from '../lib/theme.ts'
 import { copy } from './Auth.tsx'
 import { CategoryIcon, Confirm, Dialog, ErrorText, ICONS, memberColor, NameForm, Page, PaymentIcon, useAction } from './common.tsx'
 import { Segmented } from './fields.tsx'
@@ -41,6 +41,7 @@ const Row = ({ children, onClick, end }: { children: ReactNode; onClick?: () => 
 export function Settings({ s, user, group }: { s: State; user: User; group: Group }) {
   const [open, setOpen] = useState<Open | null>(null)
   const [theme, pickTheme] = useState(getTheme)
+  const [limits, pickLimits] = useState(getShowLimits)
   const offer = useInstallOffer()
   const close = () => setOpen(null)
   const admin = group.role === 'admin'
@@ -118,6 +119,10 @@ export function Settings({ s, user, group }: { s: State; user: User; group: Grou
         <div className="p-3">
           <Segmented<Theme> label="Tema" value={theme} options={[['system', 'Automático'], ['light', 'Claro'], ['dark', 'Escuro']]} onChange={(t) => { setTheme(t); pickTheme(t) }} />
         </div>
+        <label className="flex min-h-13 cursor-pointer items-center gap-3 px-4 py-2.5">
+          <span className="min-w-0 flex-1">Valores do limite<span className="block text-[15px] text-muted">Mostra em reais, embaixo da barra de cada cartão, quanto do limite foi usado.</span></span>
+          <input type="checkbox" role="switch" className="switch" checked={limits} onChange={(e) => { setShowLimits(e.target.checked); pickLimits(e.target.checked) }} />
+        </label>
       </Section>
 
       {!isInstalled() && (offer || isIOS()) && (

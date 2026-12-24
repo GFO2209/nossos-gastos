@@ -14,3 +14,8 @@ function apply() {
 }
 media.addEventListener('change', apply)
 apply()
+
+// Mostrar em reais quanto do limite foi usado, embaixo da barra de cada cartão. Vale para este aparelho.
+const LIMITS = 'nossos-gastos-limites'
+export const getShowLimits = () => localStorage.getItem(LIMITS) !== 'off'
+export const setShowLimits = (on: boolean) => localStorage.setItem(LIMITS, on ? 'on' : 'off')

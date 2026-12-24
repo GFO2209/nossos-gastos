@@ -1,7 +1,7 @@
 // Aba Cartões: faturas e cadastro dos cartões. As datas vêm prontas do banco.
 import { ChevronRight, History as HistoryIcon, MapPin, Pencil, RefreshCw, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { commitments, daysBetween, formatBRL, formatDate, formatMoment, monthLabel, monthOf, sumCents, type Bill, type Expense, type InvoiceStatus, type Part, type Payment } from '../lib/logic.ts'
+import { commitments, daysBetween, formatBRL, formatDate, formatMoment, monthLabel, monthOf, sumCents, usedLimit, type Bill, type Expense, type InvoiceStatus, type Part, type Payment } from '../lib/logic.ts'
 import { addRow, archiveCard, cardHistory, notify, previewInvoices, rebuildCard, removeRow, saveCard, type Card, type CardChange, type CardSettings, type Group, type Plan, type State, type User } from '../lib/store.ts'
 import { Confirm, Dialog, Empty, ErrorText, ExpenseRow, memberName, Page, useAction } from './common.tsx'
 import { AmountField, Labeled, MoneyInput, Segmented } from './fields.tsx'
@@ -219,7 +219,7 @@ function CardList({ s, active, bills, onCard }: ViewProps) {
   return (
     <ul className="mt-4 grid gap-4" aria-label="Cartões">
       {active.map((c) => {
-        const used = bills.filter((b) => b.card_id === c.id).reduce((t, b) => t + b.rest, 0)
+        const used = usedLimit(bills, c.id)
         const body = (
           <>
             <span className="flex items-start justify-between gap-3"><span className="min-w-0 text-xl font-bold tracking-tight break-words">{c.name}</span>{onCard && <Pencil size={18} className="mt-1 shrink-0" aria-hidden />}</span>

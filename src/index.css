@@ -90,6 +90,10 @@
   .card { @apply rounded-[1.25rem] bg-surface; }
   .money { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .glass { background: var(--bar); -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px); }
+  .switch { @apply relative h-[1.95rem] w-[3.2rem] shrink-0 cursor-pointer rounded-full bg-sunken transition-colors; appearance: none; }
+  .switch::after { content: ''; @apply absolute top-0.5 left-0.5 size-[1.7rem] rounded-full bg-white transition-transform; box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); }
+  .switch:checked { background: var(--good); }
+  .switch:checked::after { transform: translateX(1.25rem); }
   .segmented { @apply grid gap-0.5 rounded-[0.7rem] bg-sunken p-0.5; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
   .segmented > button { @apply h-10 truncate rounded-[0.6rem] px-2 text-[15px] font-medium; }
   .segmented > [aria-checked='true'] { background: var(--thumb); @apply font-semibold; box-shadow: 0 1px 4px rgb(0 0 0 / 0.16); }

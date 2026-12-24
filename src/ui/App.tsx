@@ -98,7 +98,7 @@ export function App() {
     <>
       <div className="mx-auto max-w-xl pb-[calc(12rem+env(safe-area-inset-bottom))]">
         <Alerts s={s} />
-        {tab === 'expenses' && <Home s={s} user={user} group={group} expenses={expenses} bills={bills} today={today} onEdit={(row) => show({ kind: 'expense', row })} onAll={() => go('history')} onBills={() => { setCardsView('invoices'); go('cards') }} />}
+        {tab === 'expenses' && <Home s={s} user={user} group={group} expenses={expenses} bills={bills} today={today} onEdit={(row) => show({ kind: 'expense', row })} onAll={() => go('history')} onBills={() => { setCardsView('invoices'); go('cards') }} onCards={() => { setCardsView('cards'); go('cards') }} />}
         {tab === 'income' && <IncomePage s={s} user={user} incomes={incomes} expenses={expenses} today={today} onEdit={canWrite ? (row) => show({ kind: 'income', row }) : undefined} />}
         {tab === 'history' && <History s={s} user={user} expenses={expenses} today={today} onEdit={canWrite ? (row) => show({ kind: 'expense', row }) : undefined} />}
         {tab === 'cards' && <CardsPage s={s} user={user} group={group} view={cardsView} onView={setCardsView} bills={bills} parts={parts} expenses={expenses} payments={payments} today={today}

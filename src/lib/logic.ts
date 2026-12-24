@@ -296,6 +296,8 @@ export function commitments(bills: Bill[], today: string) {
     in30: sumRest(owed.filter((b) => b.due_on <= limit)),
   }
 }
+/** Limite consumido: tudo que ainda falta pagar, inclusive as parcelas dos próximos meses. */
+export const usedLimit = (bills: Bill[], cardId: string) => sumRest(bills.filter((b) => b.card_id === cardId))
 const sumRest = (list: Bill[]) => list.reduce((t, b) => t + b.rest, 0)
 
 // ---------------------------------------------------------------- Assinaturas
