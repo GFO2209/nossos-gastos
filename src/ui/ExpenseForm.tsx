@@ -1,6 +1,6 @@
 import { Trash2 } from 'lucide-react'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { changes, formatBRL, formatDate, monthLabel, monthOf, validateExpense, findInvoice, type Bill, type Expense } from '../lib/logic.ts'
+import { changes, formatBRL, formatDate, monthLabel, monthOf, validateExpense, addMonths, findInvoice, installmentCents, type Bill, type Expense } from '../lib/logic.ts'
 import { addRow, notify, removeRow, updateRow, type Card, type Category } from '../lib/store.ts'
 import { CategoryIcon, Confirm, Dialog, ErrorText, PaymentIcon } from './common.tsx'
 import { AmountField, Labeled } from './fields.tsx'
@@ -34,6 +34,8 @@ export function ExpenseForm({ expense, categories, cards, bills, today, onClose 
   const [description, setDescription] = useState(expense?.description ?? '')
   const [category, setCategory] = useState(expense?.category_id ?? null)
   const [card, setCard] = useState(expense?.card_id ?? null)
+  const [times, setTimes] = useState(expense?.installments ?? 1)
+  const [settled, setSettled] = useState(expense?.paid_installments ?? 0)
   const [date, setDate] = useState(expense?.spent_on ?? today)
   const [errors, setErrors] = useState<ReturnType<typeof validateExpense> & { save?: string }>({})
   const [deleting, setDeleting] = useState(false)
@@ -41,20 +43,26 @@ export function ExpenseForm({ expense, categories, cards, bills, today, onClose 
   const amountRef = useRef<HTMLInputElement>(null)
   const descriptionRef = useRef<HTMLInputElement>(null)
 
-  const input = { amount_cents: cents, description: description.trim(), category_id: category, card_id: card, spent_on: date }
+  const picked = cards.find((c) => c.id === card)
+  const count = picked?.kind === 'credit' ? times : 1
+  const input = {
+    amount_cents: cents, description: description.trim(), category_id: category, card_id: card, spent_on: date,
+    installments: count, paid_installments: Math.min(settled, count - 1),
+  }
   const month = date ? monthOf(date) : monthOf(today)
   const closedMonth = !!date && month < monthOf(today)
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     const found = validateExpense(input, today)
+    if (!found.amount && cents < count) found.amount = 'Valor baixo demais para tantas parcelas.'
     setErrors(found)
     if (found.amount) return amountRef.current?.focus()
     if (found.description) return descriptionRef.current?.focus()
     if (found.date || saving.current) return
     saving.current = true // dois toques rápidos salvam uma vez só
     try {
-      if (expense) await updateRow('expenses', expense.id, changes({ ...expense, card_id: expense.card_id ?? null }, input))
+      if (expense) await updateRow('expenses', expense.id, changes({ ...expense, card_id: expense.card_id ?? null, installments: expense.installments ?? 1, paid_installments: expense.paid_installments ?? 0 }, input))
       else await addRow('expenses', input)
       notify(navigator.onLine ? `${formatBRL(cents)} ${expense ? 'atualizado' : 'registrado'}` : 'Salvo. Será enviado quando a internet voltar')
       onClose()
@@ -64,7 +72,6 @@ export function ExpenseForm({ expense, categories, cards, bills, today, onClose 
     }
   }
 
-  const picked = cards.find((c) => c.id === card)
   const unchanged = expense && expense.card_id === card && expense.spent_on === date
   const bill = unchanged ? bills.find((b) => b.id === expense.invoice_id) : findInvoice(bills, card, date)
   const cardOptions = choices(cards, expense?.card_id)
@@ -82,9 +89,27 @@ export function ExpenseForm({ expense, categories, cards, bills, today, onClose 
             {picked?.kind === 'credit' && (
               <p role="status" className="pt-2 pl-1 text-[15px] text-muted">
                 {!picked.due_day ? 'Informe o vencimento deste cartão na aba Cartões para acompanhar a fatura.'
+                  : bill && count > 1 ? <>Primeira parcela na fatura que vence em <strong className="text-ink">{formatDate(bill.due_on)}</strong>, última na de {monthLabel(addMonths(bill.ref_month, count - 1)).toLowerCase()}. No total do mês, a compra conta inteira na data dela.</>
                   : bill ? <>Entra na fatura que vence em <strong className="text-ink">{formatDate(bill.due_on)}</strong>.{date > '' && bill.buys_until < today && ` Ela já ${bill.status === 'paid' ? 'foi paga' : 'fechou'}: salvar muda o valor dela.`}</>
                     : 'Entra na fatura daquele período, que será criada ao salvar.'}
               </p>
+            )}
+            {picked?.kind === 'credit' && (
+              <div className="grid grid-cols-1 gap-4 pt-4">
+                <Labeled label="Parcelas">
+                  <select className="field" value={times} onChange={(e) => setTimes(Number(e.target.value))}>
+                    <option value={1}>À vista</option>
+                    {Array.from({ length: 47 }, (_, i) => i + 2).map((n) => <option key={n} value={n}>{n}x{cents >= n ? ` de ${formatBRL(installmentCents(cents, n, 2))}` : ''}</option>)}
+                  </select>
+                </Labeled>
+                {count > 1 && (settled > 0 || (!!date && (bill ? bill.buys_until < today : date < today))) && (
+                  <Labeled label="Parcelas que já foram pagas" hint="não entram nas faturas">
+                    <select className="field" value={Math.min(settled, count - 1)} onChange={(e) => setSettled(Number(e.target.value))}>
+                      {Array.from({ length: count }, (_, n) => <option key={n} value={n}>{n || 'Nenhuma'}</option>)}
+                    </select>
+                  </Labeled>
+                )}
+              </div>
             )}
           </div>
         )}

@@ -1,6 +1,6 @@
 import { Banknote, Car, CreditCard, QrCode, HeartPulse, House, PartyPopper, Plane, PawPrint, GraduationCap, ShoppingBag, ShoppingCart, Tag, Utensils, Wallet, Wifi, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { formatBRL, formatDate, monthLabel, monthOf, type Expense } from '../lib/logic.ts'
+import { formatBRL, formatDate, installmentCents, monthLabel, monthOf, type Expense, type Part } from '../lib/logic.ts'
 import type { Card, Member, State } from '../lib/store.ts'
 
 export const ICONS: Record<string, { icon: LucideIcon; label: string }> = {
@@ -121,8 +121,8 @@ export function NameForm({ label, initial = '', placeholder, action, onSave }: {
   )
 }
 
-export function ExpenseRow({ expense: e, s: { categories, cards, members }, meId, onEdit }: {
-  expense: Expense; s: State; meId: string; onEdit?: (e: Expense) => void
+export function ExpenseRow({ expense: e, part, s: { categories, cards, members }, meId, onEdit }: {
+  expense: Expense; part?: Part; s: State; meId: string; onEdit?: (e: Expense) => void
 }) {
   const category = categories.find((c) => c.id === e.category_id)
   const card = cards.find((c) => c.id === e.card_id)
@@ -133,7 +133,7 @@ export function ExpenseRow({ expense: e, s: { categories, cards, members }, meId
       <span className="min-w-0 flex-1 text-left">
         <span className="flex items-baseline justify-between gap-3">
           <span className="font-medium line-clamp-2 break-words">{e.description}</span>
-          <span className="money font-semibold">{formatBRL(e.amount_cents)}</span>
+          <span className="money font-semibold">{formatBRL(part?.amount_cents ?? e.amount_cents)}</span>
         </span>
         <span className="mt-0.5 flex justify-between gap-3 text-[15px] text-muted">
           <span className="min-w-0">
@@ -141,6 +141,7 @@ export function ExpenseRow({ expense: e, s: { categories, cards, members }, meId
               <span className="size-2 shrink-0 rounded-full" style={{ background: memberColor(members, e.user_id) }} />
               <span className="min-w-0 break-words">{memberName(members, e.user_id)}{card && ` · ${card.name}`}</span>
             </span>
+            {e.installments > 1 && <span className="block">{part ? `Parcela ${part.number} de ${e.installments}` : `${e.installments}x de ${formatBRL(installmentCents(e.amount_cents, e.installments, 2))}`}</span>}
             {category && <span className="block truncate">{category.name}</span>}
           </span>
           <span className="shrink-0 tabular-nums">{e.pending ? 'Aguardando envio' : formatDate(e.spent_on)}</span>

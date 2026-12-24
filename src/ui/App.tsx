@@ -1,7 +1,7 @@
 import { Banknote, Clock, CloudOff, CreditCard, HandCoins, ListChecks, Plus, ReceiptText, Settings as SettingsIcon, ShoppingCart } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { applyOps, formatBRL, isoDate, newestFirst, toBills, todayIn, visibleExpenses, withInvoice, type Debt, type Expense, type Income, type Item, type Subscription } from '../lib/logic.ts'
+import { applyOps, formatBRL, isoDate, newestFirst, toBills, todayIn, toParts, visibleExpenses, withInvoice, type Debt, type Expense, type Income, type Item, type Subscription } from '../lib/logic.ts'
 import { discardOp, retryOp, useStore, type Card, type State } from '../lib/store.ts'
 import { Auth, NewPassword } from './Auth.tsx'
 import { CardForm, CardsPage, type CardsView } from './Cards.tsx'
@@ -48,8 +48,9 @@ export function App() {
   const ops = useMemo(() => s.ops.filter((o) => o.groupId === s.groupId), [s.ops, s.groupId])
   const invoices = useMemo(() => [...s.rows.invoices.values()], [s.rows.invoices])
   const expenses = useMemo(() => visibleExpenses(s.rows.expenses, ops).map((e) => withInvoice(e, s.rows.expenses.get(e.id), invoices)), [s.rows.expenses, ops, invoices])
+  const parts = useMemo(() => toParts(expenses), [expenses])
   const payments = useMemo(() => newestFirst(applyOps('invoice_payments', s.rows.invoice_payments, ops), (p) => p.paid_on), [s.rows.invoice_payments, ops])
-  const bills = useMemo(() => toBills(invoices, expenses, payments, today), [invoices, expenses, payments, today])
+  const bills = useMemo(() => toBills(invoices, parts, payments, today), [invoices, parts, payments, today])
   const subs = useMemo(() => applyOps('subscriptions', s.rows.subscriptions, ops), [s.rows.subscriptions, ops])
   const incomes = useMemo(() => newestFirst(applyOps('incomes', s.rows.incomes, ops), (i) => i.received_on), [s.rows.incomes, ops])
   const debts = useMemo(() => applyOps('debts', s.rows.debts, ops), [s.rows.debts, ops])
@@ -100,7 +101,7 @@ export function App() {
         {tab === 'expenses' && <Home s={s} user={user} group={group} expenses={expenses} bills={bills} today={today} onEdit={(row) => show({ kind: 'expense', row })} onAll={() => go('history')} onBills={() => { setCardsView('invoices'); go('cards') }} />}
         {tab === 'income' && <IncomePage s={s} user={user} incomes={incomes} expenses={expenses} today={today} onEdit={canWrite ? (row) => show({ kind: 'income', row }) : undefined} />}
         {tab === 'history' && <History s={s} user={user} expenses={expenses} today={today} onEdit={canWrite ? (row) => show({ kind: 'expense', row }) : undefined} />}
-        {tab === 'cards' && <CardsPage s={s} user={user} group={group} view={cardsView} onView={setCardsView} bills={bills} expenses={expenses} payments={payments} today={today}
+        {tab === 'cards' && <CardsPage s={s} user={user} group={group} view={cardsView} onView={setCardsView} bills={bills} parts={parts} expenses={expenses} payments={payments} today={today}
           onCard={canWrite ? (row) => show({ kind: 'card', row }) : undefined} onEdit={canWrite ? (row) => show({ kind: 'expense', row }) : undefined} />}
         {tab === 'debts' && <DebtsPage s={s} debts={debts} onEdit={canWrite ? (row) => show({ kind: 'debt', row }) : undefined} />}
         {tab === 'lists' && !list && <ListsPage items={items} subs={subs.length} onOpen={openList} />}

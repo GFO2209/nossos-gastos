@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import * as l from '../../src/lib/logic.ts'
 
 const row = (id: string, o: Partial<l.Expense> = {}): l.Expense => ({
-  id, group_id: 'g', user_id: 'u', amount_cents: 100, description: id, category_id: null, card_id: null, invoice_id: null,
+  id, group_id: 'g', user_id: 'u', amount_cents: 100, description: id, category_id: null, card_id: null, invoice_id: null, invoice_ids: [], installments: 1, paid_installments: 0,
   spent_on: '2026-12-10', created_at: '2026-12-10T10:00:00Z', updated_at: '2026-12-10T10:00:00Z', deleted_at: null, ...o,
 })
 const op = (kind: l.Op['kind'], id: string, values: Record<string, unknown> = {}): l.Op => ({ userId: 'u', groupId: 'g', table: 'expenses', id, kind, values, at: '2026-12-11T10:00:00Z' })
@@ -71,9 +71,9 @@ test('fatura prevista para a compra', () => {
   assert.equal(l.findInvoice(invoices, null, '2027-01-02'), null)
 })
 test('situação, pagamento parcial e compromissos', () => {
-  const buy = [row('a', { amount_cents: 10000, invoice_id: 'jan' }), row('b', { amount_cents: 5000, invoice_id: 'fev' })]
+  const buy = [row('a', { amount_cents: 10000, invoice_ids: ['jan'] }), row('b', { amount_cents: 5000, invoice_ids: ['fev'] })]
   const pay = (n: number) => [{ ...row('p'), invoice_id: 'jan', amount_cents: n, paid_on: '2027-01-05' }] as unknown as l.Payment[]
-  const at = (today: string, p: l.Payment[] = []) => l.toBills(invoices, buy, p, today)
+  const at = (today: string, p: l.Payment[] = []) => l.toBills(invoices, l.toParts(buy), p, today)
   assert.deepEqual([at('2027-01-02'), at('2027-01-03'), at('2027-01-11'), at('2027-01-12'), at('2027-01-12', pay(10000))].map((b) => b[0].status), ['open', 'closed', 'closed', 'overdue', 'paid'])
   assert.deepEqual([at('2027-01-05', pay(4000))[0].rest, at('2027-01-05', pay(12000))[0].rest], [6000, 0])
   const c = l.commitments(at('2027-01-12', pay(4000)), '2027-01-12')
@@ -84,4 +84,14 @@ test('assinaturas', () => {
   const s = (period: l.Period, amount_cents: number) => ({ ...row('s'), service: 's', period, amount_cents, last_paid_on: '2026-08-31' }) as unknown as l.Subscription
   assert.deepEqual([s('monthly', 1), s('semiannual', 1), s('yearly', 1)].map(l.nextPayment), ['2026-09-30', '2027-02-28', '2027-08-31'])
   assert.equal(l.perMonth([s('monthly', 5000), s('semiannual', 6000), s('yearly', 12000)]), 7000)
+})
+test('parcelas somam o total e caem em faturas seguidas, também antes do envio', () => {
+  for (const [total, n] of [[10000, 3], [10001, 12], [48, 48], [9999999999, 7]])
+    assert.equal(Array.from({ length: n }, (_, i) => l.installmentCents(total, n, i + 1)).reduce((a, b) => a + b), total)
+  const e = row('a', { amount_cents: 10000, card_id: 'c', spent_on: '2027-01-02', installments: 3, pending: true })
+  const parts = (x: l.Expense, server?: l.Expense) => l.toParts([l.withInvoice(x, server, invoices)]).map((p) => [p.invoice_id, p.number, p.amount_cents])
+  assert.deepEqual(parts(e), [['jan', 1, 3334], ['fev', 2, 3333], ['mar', 3, 3333]])
+  assert.deepEqual(parts({ ...e, paid_installments: 2 }), [['mar', 3, 3333]])
+  // mudar só o número de parcelas mantém a primeira fatura
+  assert.deepEqual(parts({ ...e, installments: 2 }, { ...e, installments: 1, invoice_id: 'fev', invoice_ids: ['fev'] }).map((p) => p[0]), ['fev', 'mar'])
 })

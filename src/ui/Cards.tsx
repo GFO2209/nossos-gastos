@@ -1,7 +1,7 @@
 // Aba Cartões: faturas e cadastro dos cartões. As datas vêm prontas do banco.
 import { ChevronRight, History as HistoryIcon, MapPin, Pencil, RefreshCw, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { commitments, daysBetween, formatBRL, formatDate, formatMoment, monthLabel, monthOf, sumCents, type Bill, type Expense, type InvoiceStatus, type Payment } from '../lib/logic.ts'
+import { commitments, daysBetween, formatBRL, formatDate, formatMoment, monthLabel, monthOf, sumCents, type Bill, type Expense, type InvoiceStatus, type Part, type Payment } from '../lib/logic.ts'
 import { addRow, archiveCard, cardHistory, notify, previewInvoices, rebuildCard, removeRow, saveCard, type Card, type CardChange, type CardSettings, type Group, type Plan, type State, type User } from '../lib/store.ts'
 import { Confirm, Dialog, Empty, ErrorText, ExpenseRow, memberName, Page, useAction } from './common.tsx'
 import { AmountField, Labeled, MoneyInput, Segmented } from './fields.tsx'
@@ -22,8 +22,8 @@ const inkOn = (hex: string) => {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.2 ? '#000000' : '#ffffff'
 }
 
-export function CardsPage({ s, user, group, view, onView, bills, expenses, payments, today, onCard, onEdit }: {
-  s: State; user: User; group: Group; view: CardsView; onView: (v: CardsView) => void; bills: Bill[]; expenses: Expense[]; payments: Payment[]; today: string
+export function CardsPage({ s, user, group, view, onView, bills, parts, expenses, payments, today, onCard, onEdit }: {
+  s: State; user: User; group: Group; view: CardsView; onView: (v: CardsView) => void; bills: Bill[]; parts: Part[]; expenses: Expense[]; payments: Payment[]; today: string
   onCard?: (c: Card) => void; onEdit?: (e: Expense) => void
 }) {
   const [openId, setOpenId] = useState<string | null>(null)
@@ -41,7 +41,7 @@ export function CardsPage({ s, user, group, view, onView, bills, expenses, payme
       {!group.uf && active.some((c) => c.due_day) && <Notice onClick={() => setPlace(true)}><MapPin size={18} className="mr-1 inline" aria-hidden /> Informe estado e cidade para considerar os feriados locais.</Notice>}
       {!cards.length && s.dataReady ? <div className="mt-4"><Empty>Cadastre um cartão com o dia do vencimento. Depois é só lançar os gastos: cada compra vai sozinha para a fatura certa.</Empty></div>
         : view === 'invoices' ? <Invoices {...props} /> : <CardList {...props} />}
-      {bill && <BillDialog s={s} user={user} bill={bill} card={cards.find((c) => c.id === bill.card_id)} expenses={expenses.filter((e) => e.invoice_id === bill.id)}
+      {bill && <BillDialog s={s} user={user} bill={bill} card={cards.find((c) => c.id === bill.card_id)} parts={parts.filter((p) => p.invoice_id === bill.id)}
         payments={payments.filter((p) => p.invoice_id === bill.id)} today={today} canWrite={group.role !== 'viewer'} onEdit={onEdit} onClose={() => setOpenId(null)} />}
       {place && <PlaceDialog s={s} group={group} onClose={() => setPlace(false)} />}
     </Page>
@@ -135,8 +135,8 @@ const Info = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="flex justify-between gap-4 border-b border-line px-4 py-2.5 last:border-0"><dt className="text-muted">{label}</dt><dd className="text-right tabular-nums">{children}</dd></div>
 )
 
-function BillDialog({ s, user, bill: b, card, expenses, payments, today, canWrite, onEdit, onClose }: {
-  s: State; user: User; bill: Bill; card?: Card; expenses: Expense[]; payments: Payment[]; today: string; canWrite: boolean; onEdit?: (e: Expense) => void; onClose: () => void
+function BillDialog({ s, user, bill: b, card, parts, payments, today, canWrite, onEdit, onClose }: {
+  s: State; user: User; bill: Bill; card?: Card; parts: Part[]; payments: Payment[]; today: string; canWrite: boolean; onEdit?: (e: Expense) => void; onClose: () => void
 }) {
   const [paying, setPaying] = useState(false)
   const [removing, setRemoving] = useState<Payment | null>(null)
@@ -171,7 +171,7 @@ function BillDialog({ s, user, bill: b, card, expenses, payments, today, canWrit
       )}
       <section className="mt-6">
         <h3 className="px-4 pb-2 text-lg font-bold tracking-tight">Despesas</h3>
-        {expenses.length ? <ul className="card overflow-hidden" aria-label="Despesas da fatura">{expenses.map((e) => <ExpenseRow key={e.id} expense={e} s={s} meId={user.id} onEdit={onEdit} />)}</ul>
+        {parts.length ? <ul className="card overflow-hidden" aria-label="Despesas da fatura">{parts.map((p) => <ExpenseRow key={p.expense.id} expense={p.expense} part={p} s={s} meId={user.id} onEdit={onEdit} />)}</ul>
           : <Empty>Nenhuma compra nesta fatura.</Empty>}
       </section>
       {paying && <PayDialog bill={b} today={today} onClose={() => setPaying(false)} />}

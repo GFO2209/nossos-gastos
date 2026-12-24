@@ -27,6 +27,7 @@ Depois, no painel do Supabase, em Authentication > URL Configuration, coloque o 
 - **Sincronização:** `src/lib/store.ts`. Toda alteração entra numa fila no aparelho e é enviada em ordem. O id nasce no aparelho, por isso reenviar não duplica. O Realtime entrega as novidades; uma verificação periódica cobre quedas silenciosas.
 - **Dívidas e listas** são do grupo: qualquer integrante com permissão de escrita edita. Gastos e entradas, só o autor.
 - **Faturas:** as datas são calculadas só no banco (`20261226000000_faturas_assinaturas.sql`) e gravadas em `invoices`; os aparelhos apenas leem. Um gatilho vincula cada compra à fatura e o vínculo só muda se a compra mudar de cartão ou de data. Faturas fechadas não são alteradas, exceto por `rebuild_card`, com confirmação. O `pg_cron` atualiza as próximas faturas todo dia.
+- **Parcelas:** a compra é um gasto só, contado inteiro na data dela. `expenses.invoice_ids` guarda a fatura de cada parcela; os centavos que sobram da divisão ficam na primeira.
 - **Feriados:** nacionais, bancários (Carnaval e Corpus Christi) e estaduais ficam em `private.holiday_rules`; os municipais são cadastrados pelo grupo.
 - **Pagamento de fatura** fica em `invoice_payments` e nunca entra no total de gastos.
 - **Fotos** são reduzidas no aparelho para 480 px, guardadas na tabela `photos` (com o mesmo RLS) e baixadas uma única vez por aparelho.

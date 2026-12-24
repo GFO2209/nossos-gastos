@@ -18,7 +18,10 @@ export interface Expense extends Row {
   category_id: string | null
   card_id: string | null
   spent_on: string // AAAA-MM-DD
-  invoice_id: string | null // definido pelo servidor
+  installments: number
+  paid_installments: number // já quitadas quando a compra entrou no app
+  invoice_id: string | null // da primeira parcela; definido pelo servidor
+  invoice_ids: (string | null)[] // de cada parcela, na ordem
 }
 export interface Income extends Row { amount_cents: number; description: string; received_on: string }
 export interface Debt extends Row { amount_cents: number; description: string; negotiated: boolean; terms: string; bank: string }
@@ -47,7 +50,7 @@ export interface Tables { expenses: Expense; incomes: Income; debts: Debt; items
 export type Table = keyof Tables
 export const TABLES: Table[] = ['expenses', 'incomes', 'debts', 'items', 'subscriptions', 'invoices', 'invoice_payments']
 
-export type ExpenseInput = Pick<Expense, 'amount_cents' | 'description' | 'category_id' | 'card_id' | 'spent_on'>
+export type ExpenseInput = Pick<Expense, 'amount_cents' | 'description' | 'category_id' | 'card_id' | 'spent_on'> & Partial<Pick<Expense, 'installments' | 'paid_installments'>>
 
 /** Alteração feita neste aparelho que ainda precisa chegar ao servidor. */
 export interface Op {
@@ -129,7 +132,7 @@ export function mergeRows<T extends Row>(current: ReadonlyMap<string, T>, incomi
 }
 
 const DEFAULTS: { [K in Table]: Partial<Tables[K]> } = {
-  expenses: { category_id: null, card_id: null, invoice_id: null },
+  expenses: { category_id: null, card_id: null, installments: 1, paid_installments: 0, invoice_id: null, invoice_ids: [] },
   incomes: {},
   debts: { negotiated: false, terms: '', bank: '' },
   items: { photo_id: null, last_bought_on: null, in_cart: false },
@@ -238,19 +241,41 @@ export function findInvoice<T extends Invoice>(invoices: T[], cardId: string | n
 
 /** Enquanto a compra espera envio, mostra a fatura prevista. */
 export const withInvoice = (e: Expense, server: Expense | undefined, invoices: Invoice[]): Expense =>
-  !e.pending || (server && server.card_id === e.card_id && server.spent_on === e.spent_on) ? e
-    : { ...e, invoice_id: findInvoice(invoices, e.card_id, e.spent_on)?.id ?? null }
+  !e.pending || (server && (['card_id', 'spent_on', 'installments', 'paid_installments'] as const).every((k) => server[k] === e[k])) ? e
+    : { ...e, ...predict(e, server && server.card_id === e.card_id && server.spent_on === e.spent_on ? server.invoice_id : null, invoices) }
+
+function predict(e: Expense, firstId: string | null, invoices: Invoice[]): Pick<Expense, 'invoice_id' | 'invoice_ids'> {
+  const first = invoices.find((v) => v.id === firstId) ?? findInvoice(invoices, e.card_id, e.spent_on)
+  if (!first) return { invoice_id: null, invoice_ids: [] }
+  const ids = Array.from({ length: e.installments }, (_, i) => {
+    const month = addMonths(first.ref_month, i)
+    return i < e.paid_installments ? null : invoices.find((v) => v.card_id === e.card_id && v.ref_month === month)?.id ?? null
+  })
+  return { invoice_id: first.id, invoice_ids: ids }
+}
+
+/** Valor da parcela i (a partir de 1). Os centavos que sobram ficam na primeira, como no banco. */
+export const installmentCents = (total: number, n: number, i: number) => Math.floor(total / n) + (i === 1 ? total % n : 0)
+
+export interface Part { expense: Expense; invoice_id: string; number: number; amount_cents: number }
+export const toParts = (expenses: Expense[]): Part[] =>
+  expenses.flatMap((expense) => {
+    // cópia local anterior às parcelas só tem invoice_id
+    const ids = expense.invoice_ids ?? [expense.invoice_id]
+    return ids.flatMap((invoice_id, i) => (invoice_id
+      ? [{ expense, invoice_id, number: i + 1, amount_cents: installmentCents(expense.amount_cents, expense.installments ?? 1, i + 1) }] : []))
+  })
 
 export type InvoiceStatus = 'open' | 'closed' | 'overdue' | 'paid'
 export interface Bill extends Invoice { total: number; paid: number; rest: number; status: InvoiceStatus }
 
-export function toBills(invoices: Invoice[], expenses: Expense[], payments: Payment[], today: string): Bill[] {
+export function toBills(invoices: Invoice[], parts: Part[], payments: Payment[], today: string): Bill[] {
   const sum = <T extends { amount_cents: number; invoice_id: string | null }>(list: T[]) => {
     const m = new Map<string, number>()
     for (const r of list) if (r.invoice_id) m.set(r.invoice_id, (m.get(r.invoice_id) ?? 0) + r.amount_cents)
     return m
   }
-  const spent = sum(expenses), settled = sum(payments)
+  const spent = sum(parts), settled = sum(payments)
   return invoices.map((v) => {
     const total = spent.get(v.id) ?? 0, paid = settled.get(v.id) ?? 0
     const rest = Math.max(0, total - paid)

@@ -89,6 +89,29 @@ try {
   await main(a, 'Fechar'); await is(b, 'owed', 'R$ 115,00')
   ok('mudança de vencimento fica no histórico; refazer pede confirmação e não perde valores')
 
+  // parcelas: 115 em aberto + 300 em 3x; depois 2x, e uma compra antiga com parcelas já pagas
+  await tab(b, 'Gastos'); const month = await read(b.getByTestId('total'))
+  await b.getByRole('button', { name: 'Adicionar gasto' }).click(); await b.keyboard.type('30001'); await b.getByLabel('Descrição').fill('Fogão'); await main(b, 'Laranjinha')
+  await b.getByLabel('Parcelas').selectOption('3'); await b.getByText(/^Primeira parcela na fatura que vence em/).waitFor(); await shot(b, 'f19-parcelas'); await main(b, 'Salvar despesa')
+  assert.equal(month, 'R$ 130,00'); await total(b, 'R$ 430,01');
+  await tab(a, 'Cartões'); await a.getByRole('radio', { name: 'Faturas' }).click(); await is(a, 'committed', 'R$ 415,01')
+  await a.getByTestId('current').getByRole('button', { name: /^Fatura Laranjinha.*130,01/ }).waitFor()
+  await a.getByText('Próximas faturas').click(); await shot(a, 'f20-proximas')
+  await a.getByTestId('later').getByRole('button', { name: /^Fatura Laranjinha.*100,00/ }).nth(1).click()
+  await a.getByRole('list', { name: 'Despesas da fatura' }).getByText('Parcela 3 de 3').waitFor(); await shot(a, 'f21-parcela'); await main(a, 'Fechar')
+  await b.getByText('3x de R$ 100,00').waitFor()
+  await b.getByRole('button', { name: /^Editar Fogão/ }).click(); await b.getByLabel('Parcelas').selectOption('2'); await main(b, 'Salvar alterações')
+  await a.getByTestId('current').getByRole('button', { name: /^Fatura Laranjinha.*180,01/ }).waitFor(); await is(a, 'committed', 'R$ 415,01')
+  await b.getByRole('button', { name: 'Adicionar gasto' }).click(); await b.keyboard.type('100000'); await b.getByLabel('Descrição').fill('Geladeira'); await main(b, 'Laranjinha')
+  await b.getByLabel('Data', { exact: true }).fill(daysAgo(75)); await b.getByLabel('Parcelas', { exact: false }).first().selectOption('10'); await b.getByLabel('Parcelas que já foram pagas').selectOption('8'); await main(b, 'Salvar despesa')
+  await is(a, 'committed', 'R$ 615,01')
+  for (const n of ['Fogão', 'Geladeira']) {
+    if (n === 'Geladeira') await tab(b, 'Histórico')
+    await b.getByRole('button', { name: new RegExp(`^Editar ${n}`) }).click(); await main(b, 'Excluir gasto'); await main(b, 'Excluir')
+  }
+  await is(a, 'committed', 'R$ 115,00')
+  ok('parcelas em faturas seguidas, sem mudar o total do mês; editar, já pagas e excluir')
+
   await tab(a, 'Listas'); await a.getByRole('button', { name: /^Assinaturas/ }).click()
   await main(a, 'Nova assinatura'); await a.keyboard.type('12000'); await a.getByLabel('Serviço').fill('Antivírus'); await a.getByRole('radio', { name: 'Anual' }).click(); await shot(a, 'f11-assinatura'); await main(a, 'Salvar assinatura')
   await main(a, 'Nova assinatura'); await a.keyboard.type('5000'); await a.getByLabel('Serviço').fill('Streaming'); await a.getByLabel('Último pagamento').fill(daysAgo(40)); await main(a, 'Salvar assinatura')

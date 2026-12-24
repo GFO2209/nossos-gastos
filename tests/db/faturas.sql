@@ -81,5 +81,34 @@ begin
   update public.expenses set deleted_at = now() where id = e;
   perform pg_temp.eq((select sum(total_cents)::int from public.invoices where card_id = n), 0, 'compra excluída sai da fatura');
   perform private.refresh_all();
+
+  -- parcelas
+  insert into public.cards (group_id, name, kind, due_day, closing_days) values (g, 'Dois', 'credit', 31, 7) returning * into c;
+  e := gen_random_uuid();
+  insert into public.expenses (id, group_id, user_id, amount_cents, description, card_id, spent_on, installments)
+    values (e, g, '00000000-0000-0000-0000-0000000000a1', 10000, 'tv', c.id, today, 12);
+  perform pg_temp.eq((select string_agg(x.total_cents::text, ' ' order by x.ref_month) from public.invoices x where x.card_id = c.id and x.total_cents > 0),
+    '837 833 833 833 833 833 833 833 833 833 833 833', 'R$ 100 em 12 vezes: soma exata, sobra na primeira');
+  select x.* into v from public.expenses y join public.invoices x on x.id = y.invoice_id where y.id = e;
+  perform pg_temp.eq((select max(ref_month) from public.invoices where card_id = c.id and total_cents > 0), (v.ref_month + interval '11 months')::date, 'última parcela 11 meses depois, na virada de ano');
+  perform pg_temp.eq((select sum(amount_cents)::int from public.expenses where card_id = c.id), 10000, 'continua um gasto só');
+  update public.cards set due_day = 20 where id = c.id returning * into c;
+  perform pg_temp.eq((select count(*)::int from public.invoices where card_id = c.id and buys_until >= today and extract(day from due_original) <> 20), 0, 'regra nova chega às faturas distantes');
+  update public.expenses set installments = 3 where id = e;
+  perform pg_temp.eq((select string_agg(x.total_cents::text, ' ' order by x.ref_month) from public.invoices x where x.card_id = c.id and x.total_cents > 0), '3334 3333 3333', 'mudar para 3 vezes tira as outras parcelas');
+  perform pg_temp.eq((select invoice_id from public.expenses where id = e), v.id, 'a primeira parcela não muda de fatura');
+  update public.expenses set paid_installments = 2 where id = e;
+  perform pg_temp.eq((select string_agg(x.total_cents::text, ' ') from public.invoices x where x.card_id = c.id and x.total_cents > 0), '3333', 'parcelas já pagas ficam fora das faturas');
+  update public.expenses set paid_installments = 0 where id = e;
+  insert into public.invoice_payments (id, group_id, invoice_id, amount_cents, paid_on) select gen_random_uuid(), g, invoice_ids[2], 3333, today from public.expenses where id = e;
+  update public.cards set due_day = 5 where id = c.id;
+  perform public.rebuild_card(c.id);
+  perform pg_temp.eq((select invoice_id from public.expenses where id = e), v.id, 'com parcela paga, refazer não move a compra');
+  update public.expenses set deleted_at = now() where id = e;
+  perform pg_temp.eq((select sum(total_cents)::int from public.invoices where card_id = c.id), 0, 'excluir a compra tira todas as parcelas');
+  select id into n from public.cards where group_id = g and kind = 'pix';
+  insert into public.expenses (id, group_id, user_id, amount_cents, description, card_id, spent_on, installments)
+    values (gen_random_uuid(), g, '00000000-0000-0000-0000-0000000000a1', 900, 'pix', n, today, 3) returning installments into k;
+  perform pg_temp.eq(k, 1, 'só cartão de crédito parcela');
 end $$;
 rollback;
