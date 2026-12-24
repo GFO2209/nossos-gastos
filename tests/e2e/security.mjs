@@ -61,7 +61,41 @@ await denied(ana.from('expenses').insert(exp({ description: '   ' })), 'descriç
 await denied(ana.from('expenses').insert(exp({ spent_on: '2099-01-01' })), 'data futura')
 await denied(ana.from('expenses').insert(exp({ category_id: otherCat.id })), 'categoria de outro grupo')
 
+// ---------- cartões, entradas, dívidas, listas e fotos
+const JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRg=='
+const id = randomUUID
+const [card] = await good(ana.from('cards').insert({ group_id: gid, name: 'Cartão A' }).select())
+const income = { id: id(), group_id: gid, amount_cents: 100, description: 'Salário', received_on: today }
+const debt = { id: id(), group_id: gid, amount_cents: 100, description: 'Banco' }
+const photo = { id: id(), group_id: gid, data: JPEG }
+const item = { id: id(), group_id: gid, list: 'wish', name: 'Sofá', photo_id: photo.id }
+await good(ana.from('incomes').insert(income)); await good(ana.from('debts').insert(debt))
+await good(ana.from('photos').insert(photo)); await good(ana.from('items').insert(item))
+for (const t of ['cards', 'incomes', 'debts', 'items', 'photos']) {
+  assert.equal((await good(beto.from(t).select('id'))).length, 1)
+  await denied(intruso.from(t).select('*').eq('group_id', gid), `estranho lê ${t}`)
+  await denied(client().from(t).select('*'), `sem login lê ${t}`)
+  await denied(ana.from(t).delete().eq('group_id', gid).select(), `apagar linha de ${t}`)
+}
+await denied(intruso.from('cards').insert({ group_id: gid, name: 'x' }), 'estranho cria cartão')
+await denied(intruso.from('incomes').insert({ ...income, id: id() }), 'estranho lança entrada')
+await denied(intruso.from('debts').insert({ ...debt, id: id() }), 'estranho lança dívida')
+await denied(intruso.from('items').insert({ ...item, id: id(), photo_id: null }), 'estranho põe item')
+await denied(intruso.from('photos').insert({ ...photo, id: id() }), 'estranho envia foto')
+await denied(intruso.from('debts').update({ amount_cents: 1 }).eq('id', debt.id).select(), 'estranho edita dívida')
+await denied(intruso.from('items').insert({ ...item, id: id(), group_id: other }), 'usar foto de outro grupo')
+await denied(intruso.from('expenses').insert(exp({ group_id: other, card_id: card.id })), 'usar cartão de outro grupo')
+await denied(beto.from('incomes').update({ amount_cents: 1 }).eq('id', income.id).select(), 'editar entrada alheia')
+await denied(ana.from('items').update({ added_on: '2020-01-01' }).eq('id', item.id).select(), 'mudar a data de entrada na wishlist')
+await denied(ana.from('photos').insert({ ...photo, id: id(), data: 'data:text/html;base64,PHNjcmlwdD4=' }), 'arquivo que não é foto')
+await good(beto.from('debts').update({ negotiated: true }).eq('id', debt.id)); console.log('ok   dívida é do grupo: outro integrante edita')
+await good(beto.from('items').update({ deleted_at: new Date().toISOString() }).eq('id', item.id))
+assert.equal((await good(ana.from('photos').select('id'))).length, 0); console.log('ok   excluir o item apaga a foto')
+
 await good(ana.rpc('set_member_role', { gid, member: beto.uid, new_role: 'viewer' }))
+await denied(beto.from('debts').insert({ ...debt, id: id() }), 'somente leitura lança dívida')
+await denied(beto.from('items').insert({ ...item, id: id(), photo_id: null }), 'somente leitura põe item')
+await denied(beto.from('cards').insert({ group_id: gid, name: 'x' }), 'somente leitura cria cartão')
 await denied(beto.from('expenses').insert(exp()), 'somente leitura lança')
 await good(beto.rpc('leave_group', { gid })); await good(beto.rpc('join_group', { code }))
 await denied(beto.from('expenses').insert(exp()), 'sair e voltar não escapa do somente leitura')

@@ -1,0 +1,96 @@
+import { Trash2 } from 'lucide-react'
+import { useRef, useState, type FormEvent } from 'react'
+import { changes, formatBRL, sumCents, validateExpense, type Debt } from '../lib/logic.ts'
+import { addRow, notify, removeRow, updateRow, type State } from '../lib/store.ts'
+import { Confirm, Dialog, Empty, ErrorText, Page } from './common.tsx'
+import { AmountField, Labeled, Segmented } from './fields.tsx'
+
+export function DebtsPage({ s, debts, onEdit }: { s: State; debts: Debt[]; onEdit?: (d: Debt) => void }) {
+  const section = (title: string, list: Debt[], id: string) => (
+    <section className="mt-6" data-testid={id}>
+      <header className="flex items-baseline justify-between gap-3 px-4 pb-2">
+        <h2 className="text-xl font-bold tracking-tight">{title}</h2>
+        <span className="money text-muted">{formatBRL(sumCents(list))}</span>
+      </header>
+      {list.length ? (
+        <ul className="card overflow-hidden">
+          {list.map((d) => {
+            const body = (
+              <>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium break-words">{d.description}</span>
+                  {(d.pending || (d.negotiated && d.terms)) && <span className="mt-0.5 block text-[15px] break-words text-muted">{d.pending ? 'Aguardando envio' : d.terms}</span>}
+                </span>
+                <span className="money font-semibold">{formatBRL(d.amount_cents)}</span>
+              </>
+            )
+            const cls = 'flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left'
+            return (
+              <li key={d.id} className="border-b border-line last:border-0">
+                {onEdit ? <button className={`${cls} active:bg-sunken`} aria-label={`Editar ${d.description}, ${formatBRL(d.amount_cents)}`} onClick={() => onEdit(d)}>{body}</button> : <div className={cls}>{body}</div>}
+              </li>
+            )
+          })}
+        </ul>
+      ) : <Empty>{s.dataReady ? `Nenhuma dívida ${id === 'open' ? 'sem negociação' : 'negociada'}.` : 'Carregando…'}</Empty>}
+    </section>
+  )
+  const sorted = [...debts].sort((a, b) => b.amount_cents - a.amount_cents)
+  return (
+    <Page title="Dívidas">
+      <section className="card px-5 py-5">
+        <h2 className="text-[13px] font-semibold text-muted">TOTAL EM DÍVIDAS</h2>
+        <p data-testid="debt-total" className="money mt-1 text-[2.5rem] leading-tight font-bold tracking-tight">{s.dataReady ? formatBRL(sumCents(debts)) : '…'}</p>
+      </section>
+      {section('Não negociadas', sorted.filter((d) => !d.negotiated), 'open')}
+      {section('Negociadas', sorted.filter((d) => d.negotiated), 'negotiated')}
+    </Page>
+  )
+}
+
+export function DebtForm({ debt, onClose }: { debt?: Debt; onClose: () => void }) {
+  const [cents, setCents] = useState(debt?.amount_cents ?? 0)
+  const [description, setDescription] = useState(debt?.description ?? '')
+  const [negotiated, setNegotiated] = useState(debt?.negotiated ?? false)
+  const [terms, setTerms] = useState(debt?.terms ?? '')
+  const [errors, setErrors] = useState<{ amount?: string; description?: string; save?: string }>({})
+  const [deleting, setDeleting] = useState(false)
+  const saving = useRef(false)
+  const descriptionRef = useRef<HTMLInputElement>(null)
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    const input = { amount_cents: cents, description: description.trim(), negotiated, terms: terms.trim() }
+    const { amount, description: text } = validateExpense({ ...input, spent_on: '2000-01-01' })
+    setErrors({ amount, description: text })
+    if (amount || text || saving.current) return
+    saving.current = true
+    try {
+      if (debt) await updateRow('debts', debt.id, changes(debt, input))
+      else await addRow('debts', input)
+      notify('Dívida salva')
+      onClose()
+    } catch { saving.current = false; setErrors({ save: 'Não foi possível salvar neste aparelho. Tente de novo.' }) }
+  }
+  return (
+    <Dialog title={debt ? 'Editar dívida' : 'Nova dívida'} onClose={onClose} full>
+      <form onSubmit={submit} noValidate className="grid grid-cols-1 gap-5 pt-2">
+        <AmountField cents={cents} onChange={setCents} error={errors.amount} onEnter={() => descriptionRef.current?.focus()} />
+        <Labeled label="Dívida" error={errors.description}>
+          <input ref={descriptionRef} className="field" value={description} maxLength={120} autoComplete="off" placeholder="Ex.: Empréstimo do banco" onChange={(e) => setDescription(e.target.value)} />
+        </Labeled>
+        <Segmented label="Situação" value={negotiated ? 'yes' : 'no'} options={[['no', 'Não negociada'], ['yes', 'Negociada']]} onChange={(v) => setNegotiated(v === 'yes')} />
+        {negotiated && (
+          <Labeled label="Como ficou o acordo" hint="opcional">
+            <input className="field" value={terms} maxLength={200} autoComplete="off" placeholder="Ex.: 12x de R$ 200, todo dia 10" onChange={(e) => setTerms(e.target.value)} />
+          </Labeled>
+        )}
+        <ErrorText>{errors.save}</ErrorText>
+        <button className="btn btn-primary h-14">{debt ? 'Salvar alterações' : 'Salvar dívida'}</button>
+        {debt && <button type="button" className="btn -mt-2 text-danger" onClick={() => setDeleting(true)}><Trash2 size={18} aria-hidden /> Tirar da lista</button>}
+      </form>
+      {deleting && debt && <Confirm title="Tirar esta dívida da lista?" action="Tirar" onClose={() => setDeleting(false)}
+        text={`${debt.description}, ${formatBRL(debt.amount_cents)}. Use quando ela for quitada ou se foi lançada por engano. Ela sai do total para todos e não pode ser recuperada.`}
+        onConfirm={async () => { await removeRow('debts', debt.id); notify('Dívida retirada'); onClose() }} />}
+    </Dialog>
+  )
+}

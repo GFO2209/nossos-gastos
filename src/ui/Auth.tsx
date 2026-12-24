@@ -6,13 +6,11 @@ type Mode = 'in' | 'up' | 'reset'
 const TITLES: Record<Mode, string> = { in: 'Entrar', up: 'Criar conta', reset: 'Redefinir senha' }
 
 const Frame = ({ children }: { children: ReactNode }) => (
-  <main className="on-hero min-h-dvh bg-hero text-hero-ink">
-    <div className="mx-auto flex min-h-dvh max-w-md flex-col px-5 pt-[calc(3rem+env(safe-area-inset-top))]">
-      <img src="./icon.svg" alt="" className="size-14 rounded-2xl ring-1 ring-white/20" />
-      <h1 className="mt-5 text-4xl font-bold tracking-tight">Nossos Gastos</h1>
-      <p className="mt-2 text-hero-muted">Todo mundo lança, todo mundo vê o mesmo total.</p>
-      <div className="mt-8 -mx-5 flex-1 rounded-t-3xl bg-bg px-5 pt-6 pb-10 text-ink sm:mx-0 sm:mb-12 sm:flex-none sm:rounded-3xl">{children}</div>
-    </div>
+  <main className="mx-auto min-h-dvh max-w-md px-6 pt-[calc(3.5rem+env(safe-area-inset-top))] pb-10">
+    <img src="./icon.svg" alt="" className="mx-auto size-20 rounded-[1.4rem] shadow-lg shadow-black/10" />
+    <h1 className="large-title mt-5 text-center">Nossos Gastos</h1>
+    <p className="mt-1 mb-9 text-center text-muted">Todo mundo lança, todo mundo vê o mesmo total.</p>
+    {children}
   </main>
 )
 
@@ -43,28 +41,28 @@ export function Auth({ invited }: { invited: boolean }) {
 
   return (
     <Frame>
-      {invited && mode !== 'reset' && <p className="mb-5 rounded-xl bg-sunken px-4 py-3 text-sm">Você recebeu um convite. Crie sua conta ou entre para participar do grupo.</p>}
-      <h2 className="text-xl font-semibold">{TITLES[mode]}</h2>
+      {invited && mode !== 'reset' && <p className="mb-5 rounded-2xl bg-surface px-4 py-3 text-[15px]">Você recebeu um convite. Crie sua conta ou entre para participar do grupo.</p>}
+      <h2 className="text-xl font-bold tracking-tight">{TITLES[mode]}</h2>
       <form onSubmit={submit} className="mt-4 grid gap-4">
         {mode === 'up' && (
-          <label className="grid gap-1.5 text-sm font-medium">Seu nome
+          <label className="grid gap-1.5 text-[15px] font-medium">Seu nome
             <input className="field" value={name} onChange={(e) => setName(e.target.value)} required maxLength={40} autoComplete="given-name" placeholder="Como os outros vão ver você" />
           </label>
         )}
-        <label className="grid gap-1.5 text-sm font-medium">E-mail
+        <label className="grid gap-1.5 text-[15px] font-medium">E-mail
           <input className="field" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" autoCapitalize="none" />
         </label>
         {mode !== 'reset' && (
-          <label className="grid gap-1.5 text-sm font-medium">Senha
+          <label className="grid gap-1.5 text-[15px] font-medium">Senha
             <input className="field" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required
               autoComplete={mode === 'in' ? 'current-password' : 'new-password'} placeholder={mode === 'up' ? 'Pelo menos 8 caracteres' : ''} />
           </label>
         )}
         <ErrorText>{error}</ErrorText>
-        {sent && <p role="status" className="rounded-xl bg-sunken px-4 py-3 text-sm">{sent}</p>}
+        {sent && <p role="status" className="rounded-2xl bg-surface px-4 py-3 text-[15px]">{sent}</p>}
         <button className="btn btn-primary" disabled={busy}>{busy ? 'Aguarde…' : mode === 'reset' ? 'Enviar link' : TITLES[mode]}</button>
       </form>
-      <div className="mt-4 grid justify-items-center text-accent font-medium">
+      <div className="mt-4 grid justify-items-center text-accent">
         {mode === 'in'
           ? <><button className="h-11 px-3" onClick={() => switchTo('up')}>Criar uma conta</button><button className="h-11 px-3 text-muted" onClick={() => switchTo('reset')}>Esqueci minha senha</button></>
           : <button className="h-11 px-3" onClick={() => switchTo('in')}>Já tenho conta</button>}
@@ -82,7 +80,7 @@ export function NewPassword() {
         e.preventDefault()
         run(async () => (password.length < 8 ? 'Use uma senha com pelo menos 8 caracteres.' : changePassword(password)))
       }}>
-        <label className="grid gap-1.5 text-sm font-medium">Nova senha
+        <label className="grid gap-1.5 text-[15px] font-medium">Nova senha
           <input className="field" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus autoComplete="new-password" />
         </label>
         <ErrorText>{error}</ErrorText>

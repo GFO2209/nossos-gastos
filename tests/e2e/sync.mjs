@@ -1,61 +1,11 @@
 // Dois usuários, dois navegadores isolados, sincronizando pelo Supabase de verdade.
 // Uso: APP_URL=http://localhost:4173 npm run test:e2e
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
-const { chromium, devices } = createRequire(import.meta.url)('playwright')
-
-const URL = (process.env.APP_URL ?? 'http://localhost:4173') + '/'
-const SHOTS = process.env.SHOTS
-const stamp = Date.now().toString(36)
-const PASS = 'senha-de-teste-123'
-const browser = await chromium.launch()
-const errors = []
-
-async function device(name, opts = devices['Pixel 7']) {
-  const ctx = await browser.newContext({ ...opts, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo', permissions: ['clipboard-read', 'clipboard-write'] })
-  const p = await ctx.newPage()
-  p.on('pageerror', (e) => errors.push(`${name}: ${e.message}`))
-  p.setDefaultTimeout(6_000 * Number(process.env.SLOW ?? 1))
-  return p
-}
-const shot = async (p, n) => {
-  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && innerWidth <= screen.width), `${n}: conteúdo mais largo que a tela`)
-  await p.waitForTimeout(350)
-  if (SHOTS) await p.screenshot({ path: `${SHOTS}/${n}.png` })
-}
-const signup = async (p, nome) => {
-  if (await p.getByRole('button', { name: 'Criar uma conta' }).isVisible()) await p.getByRole('button', { name: 'Criar uma conta' }).click()
-  await p.getByLabel('Seu nome').fill(nome)
-  await p.getByLabel('E-mail').fill(`${nome.toLowerCase()}.${stamp}@example.com`)
-  await p.getByLabel('Senha').fill(PASS)
-  await p.getByRole('button', { name: 'Criar conta' }).click()
-}
-const add = async (p, digits, desc, { cat, date } = {}) => {
-  await p.getByRole('button', { name: 'Adicionar gasto' }).click()
-  await p.keyboard.type(digits) // o campo de valor já vem focado
-  await p.getByLabel('Descrição').fill(desc)
-  if (cat) await p.getByRole('button', { name: cat }).click()
-  if (date) await p.getByLabel('Data', { exact: true }).fill(date)
-  await p.getByRole('button', { name: 'Salvar despesa' }).click()
-}
-const tab = (p, n) => p.getByRole('navigation').getByRole('button', { name: n }).click()
-// SLOW=4 onde o WebSocket é bloqueado e só a verificação periódica (10 s) sincroniza
-const SLOW = Number(process.env.SLOW ?? 1)
-const total = async (p, want, ms = 8000) => {
-  ms *= SLOW
-  const t0 = Date.now()
-  const get = async () => (await p.getByTestId('total').textContent()).replace(/\s/g, ' ')
-  while ((await get()) !== want) {
-    if (Date.now() - t0 > ms) throw new Error(`total esperado ${want}, na tela ${await get()}`)
-    await p.waitForTimeout(25)
-  }
-  return Date.now() - t0
-}
-const ok = (t) => console.log('ok  ', t)
+import { add, browser, device, devices, errors, ok, PASS, shot, SHOTS, signup, stamp, tab, total, URL } from './helpers.mjs'
 
 try {
   const a = await device('Paulo')
-  const b = await device('Marina', devices['iPhone 14'])
+  const b = await device('Lia', devices['iPhone 14'])
   await a.goto(URL)
   await shot(a, '01-entrar')
   await signup(a, 'Paulo')
@@ -66,19 +16,19 @@ try {
   const code = await a.getByTestId('invite').textContent()
   await shot(a, '02-config')
   await b.goto(`${URL}?convite=${code}`)
-  await signup(b, 'Marina')
+  await signup(b, 'Lia')
   await b.getByRole('button', { name: 'Entrar no grupo' }).click()
   await total(b, 'R$ 0,00')
-  await a.getByText('Marina').waitFor()
-  await tab(a, 'Início')
+  await a.getByText('Lia').waitFor()
+  await tab(a, 'Gastos')
   ok('cadastro, grupo e convite; o administrador vê a nova integrante sem recarregar')
   await a.waitForTimeout(3000) // Realtime conectado
 
   await add(a, '15000', 'Feira do supermercado', { cat: 'Alimentação' })
   await total(a, 'R$ 150,00', 1000)
-  ok(`R$ 150,00 de Paulo chegou para Marina em ${await total(b, 'R$ 150,00', 5000)} ms`)
+  ok(`R$ 150,00 de Paulo chegou para Lia em ${await total(b, 'R$ 150,00', 5000)} ms`)
   await add(b, '65000', 'Conta de luz', { cat: 'Moradia' })
-  ok(`R$ 650,00 de Marina chegou para Paulo em ${await total(a, 'R$ 800,00', 5000)} ms`)
+  ok(`R$ 650,00 de Lia chegou para Paulo em ${await total(a, 'R$ 800,00', 5000)} ms`)
   await shot(a, '03-inicio')
 
   await a.getByRole('button', { name: /^Editar Feira/ }).click()
@@ -155,7 +105,7 @@ try {
   await b.getByLabel('Buscar por descrição').fill('farmacia')
   await b.getByText('em 1 despesa').waitFor()
   await b.getByRole('button', { name: 'Limpar' }).click()
-  await b.getByRole('combobox', { name: 'Integrante' }).selectOption({ label: 'Marina' })
+  await b.getByRole('combobox', { name: 'Integrante' }).selectOption({ label: 'Lia' })
   await b.getByText('R$ 650,00').first().waitFor()
   await b.getByRole('combobox', { name: 'Categoria' }).selectOption({ label: 'Saúde' })
   await b.getByText('Nenhum gasto encontrado').waitFor()
@@ -178,22 +128,22 @@ try {
 
   // ---------- permissões
   await tab(a, 'Configurações')
-  await a.getByRole('button', { name: /Marina/ }).click()
+  await a.getByRole('button', { name: /^Lia/ }).click()
   await a.getByRole('radio', { name: /Somente leitura/ }).click()
   await b.getByRole('button', { name: 'Adicionar gasto' }).waitFor({ state: 'hidden' })
   ok('somente leitura tira o botão de lançar na hora')
   await a.getByRole('radio', { name: 'Escuro' }).click()
-  await tab(a, 'Início')
+  await tab(a, 'Gastos')
   await shot(a, '09-escuro')
   await tab(a, 'Configurações')
-  await a.getByRole('button', { name: /Marina/ }).click()
+  await a.getByRole('button', { name: /^Lia/ }).click()
   await a.getByRole('button', { name: 'Remover do grupo' }).click()
   await a.getByRole('button', { name: 'Remover', exact: true }).click()
   await b.getByText('Comece com um grupo').waitFor()
   await b.getByLabel('Código ou link').fill(code)
   await b.getByRole('button', { name: 'Usar convite' }).click()
   await b.getByText('Convite inválido').waitFor()
-  await tab(a, 'Início')
+  await tab(a, 'Gastos')
   await total(a, 'R$ 690,00')
   ok('removida perde o acesso, o código antigo não serve e o total não muda')
 

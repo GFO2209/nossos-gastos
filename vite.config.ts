@@ -14,14 +14,14 @@ export default defineConfig({
       manifest: {
         name: 'Nossos Gastos',
         short_name: 'Nossos Gastos',
-        description: 'Gastos compartilhados, sincronizados em tempo real.',
+        description: 'Gastos, entradas, dívidas e listas da casa, sincronizados em tempo real.',
         lang: 'pt-BR',
         start_url: './',
         scope: './',
         display: 'standalone',
         orientation: 'any',
-        background_color: '#0b5d57',
-        theme_color: '#0b5d57',
+        background_color: '#f2f2f7',
+        theme_color: '#f2f2f7',
         categories: ['finance'],
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },

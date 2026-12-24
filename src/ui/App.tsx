@@ -1,43 +1,68 @@
-import { CloudOff, History as HistoryIcon, House, Plus, Settings as SettingsIcon } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Banknote, Clock, CloudOff, HandCoins, ListChecks, Plus, ReceiptText, Settings as SettingsIcon, ShoppingCart } from 'lucide-react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { isoDate, visibleExpenses, type Expense } from '../lib/logic.ts'
-import { useStore } from '../lib/store.ts'
+import { applyOps, formatBRL, isoDate, newestFirst, visibleExpenses, type Debt, type Expense, type Income, type Item } from '../lib/logic.ts'
+import { discardOp, retryOp, useStore, type State } from '../lib/store.ts'
 import { Auth, NewPassword } from './Auth.tsx'
 import { useToday } from './common.tsx'
+import { DebtForm, DebtsPage } from './Debts.tsx'
 import { ExpenseForm } from './ExpenseForm.tsx'
 import { History } from './History.tsx'
 import { Home } from './Home.tsx'
+import { IncomeForm, IncomePage } from './Income.tsx'
 import { clearInvite, JoinDialog, pendingInvite, Welcome } from './Join.tsx'
+import { CartDialog, EssentialPage, ItemForm, ListsPage, WishPage, type ListKind } from './Lists.tsx'
 import { Settings } from './Settings.tsx'
 
 const TABS = [
-  { id: 'home', label: 'Início', icon: House },
-  { id: 'history', label: 'Histórico', icon: HistoryIcon },
+  { id: 'expenses', label: 'Gastos', icon: ReceiptText },
+  { id: 'income', label: 'Entrada', icon: Banknote },
+  { id: 'history', label: 'Histórico', icon: Clock },
+  { id: 'debts', label: 'Dívidas', icon: HandCoins },
+  { id: 'lists', label: 'Listas', icon: ListChecks },
   { id: 'settings', label: 'Configurações', icon: SettingsIcon },
 ] as const
 type Tab = (typeof TABS)[number]['id']
 
+type Open =
+  | { kind: 'expense'; row?: Expense }
+  | { kind: 'income'; row?: Income }
+  | { kind: 'debt'; row?: Debt }
+  | { kind: 'item'; list: ListKind; row?: Item }
+  | { kind: 'cart' }
+
 export function App() {
   const s = useStore()
   const today = useToday(isoDate)
-  const [tab, setTab] = useState<Tab>('home')
-  const [form, setForm] = useState<{ expense?: Expense } | null>(null)
+  const [tab, setTab] = useState<Tab>('expenses')
+  const [list, setList] = useState<ListKind | null>(null)
+  const [open, setOpen] = useState<Open | null>(null)
   const [invite, setInvite] = useState(pendingInvite)
-  const expenses = useMemo(
-    () => visibleExpenses(s.rows, s.ops.filter((o) => o.groupId === s.groupId)),
-    [s.rows, s.ops, s.groupId])
+  const ops = useMemo(() => s.ops.filter((o) => o.groupId === s.groupId), [s.ops, s.groupId])
+  const expenses = useMemo(() => visibleExpenses(s.rows.expenses, ops), [s.rows.expenses, ops])
+  const incomes = useMemo(() => newestFirst(applyOps('incomes', s.rows.incomes, ops), (i) => i.received_on), [s.rows.incomes, ops])
+  const debts = useMemo(() => applyOps('debts', s.rows.debts, ops), [s.rows.debts, ops])
+  const items = useMemo(() => applyOps('items', s.rows.items, ops), [s.rows.items, ops])
+
+  // o botão "voltar" do Android sai da lista aberta, não do aplicativo
+  useEffect(() => {
+    const back = () => { setList(null); scrollTo(0, 0) }
+    addEventListener('popstate', back)
+    return () => removeEventListener('popstate', back)
+  }, [])
+  const openList = (k: ListKind) => { history.pushState({ list: k }, ''); setList(k); scrollTo(0, 0) }
 
   const group = s.groups.find((g) => g.id === s.groupId)
   const canWrite = !!group && group.role !== 'viewer'
   const closeInvite = () => { clearInvite(); setInvite(null) }
   // renderiza na hora do toque: é o que permite ao iPhone abrir o teclado sozinho
-  const openForm = (expense?: Expense) => flushSync(() => setForm({ expense }))
-  const go = (t: Tab) => { setTab(t); scrollTo(0, 0) }
+  const show = (o: Open) => flushSync(() => setOpen(o))
+  const close = () => setOpen(null)
+  const go = (t: Tab) => { if (list) history.back(); setTab(t); scrollTo(0, 0) }
 
   const toast = (
     <div aria-live="polite" className="pointer-events-none fixed inset-x-0 top-[calc(0.75rem+env(safe-area-inset-top))] z-50 flex justify-center px-4">
-      {s.notice && <p key={s.notice.id} className="toast rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-bg shadow-lg">{s.notice.text}</p>}
+      {s.notice && <p key={s.notice.id} className="toast rounded-full border border-line bg-surface px-5 py-3 text-[15px] font-medium shadow-lg shadow-black/15">{s.notice.text}</p>}
     </div>
   )
 
@@ -45,31 +70,47 @@ export function App() {
   if (!s.user) return <><Auth invited={!!invite} />{toast}</>
   const user = s.user
 
+  // Cada aba tem sua ação principal; adicionar gasto continua a um toque em todas.
+  const main: { label: string; icon: typeof Plus; run: () => void; disabled?: boolean } | null =
+    tab === 'income' ? { label: 'Adicionar entrada', icon: Plus, run: () => show({ kind: 'income' }) }
+      : tab === 'debts' ? { label: 'Adicionar dívida', icon: Plus, run: () => show({ kind: 'debt' }) }
+        : tab === 'lists' && list ? { label: 'Adicionar item', icon: Plus, run: () => show({ kind: 'item', list }) }
+          : null
+  const inCart = tab === 'lists' && list === 'essential' ? items.filter((i) => i.list === 'essential' && i.in_cart).length : 0
+
   let content
-  if (!group) content = s.groupsReady && !s.groups.length
-    ? (invite ? <main className="min-h-dvh bg-hero" /> : <Welcome />)
-    : <Loading online={s.online} />
+  if (!group) content = s.groupsReady && !s.groups.length ? (invite ? <main className="min-h-dvh" /> : <Welcome />) : <Loading online={s.online} />
   else content = (
     <>
-      <div className="mx-auto max-w-xl pb-[calc(10.5rem+env(safe-area-inset-bottom))]">
-        {tab === 'home' && <Home s={s} user={user} group={group} expenses={expenses} today={today} onEdit={openForm} onAll={() => go('history')} />}
-        {tab === 'history' && <History s={s} user={user} expenses={expenses} today={today} onEdit={canWrite ? openForm : undefined} />}
+      <div className="mx-auto max-w-xl pb-[calc(12rem+env(safe-area-inset-bottom))]">
+        <Alerts s={s} />
+        {tab === 'expenses' && <Home s={s} user={user} group={group} expenses={expenses} today={today} onEdit={(row) => show({ kind: 'expense', row })} onAll={() => go('history')} />}
+        {tab === 'income' && <IncomePage s={s} user={user} incomes={incomes} expenses={expenses} today={today} onEdit={canWrite ? (row) => show({ kind: 'income', row }) : undefined} />}
+        {tab === 'history' && <History s={s} user={user} expenses={expenses} today={today} onEdit={canWrite ? (row) => show({ kind: 'expense', row }) : undefined} />}
+        {tab === 'debts' && <DebtsPage s={s} debts={debts} onEdit={canWrite ? (row) => show({ kind: 'debt', row }) : undefined} />}
+        {tab === 'lists' && !list && <ListsPage items={items} onOpen={openList} />}
+        {tab === 'lists' && list === 'wish' && <WishPage s={s} items={items} today={today} onBack={() => history.back()} onEdit={canWrite ? (row) => show({ kind: 'item', list, row }) : undefined} />}
+        {tab === 'lists' && list === 'essential' && <EssentialPage s={s} items={items} today={today} onBack={() => history.back()} onEdit={canWrite ? (row) => show({ kind: 'item', list, row }) : undefined} />}
         {tab === 'settings' && <Settings s={s} user={user} group={group} />}
       </div>
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10">
         {canWrite && (
-          <div className="mx-auto max-w-xl bg-linear-to-t from-bg from-60% to-transparent px-4 pt-6 pb-3">
-            <button className="btn btn-primary pointer-events-auto h-14 w-full text-lg shadow-lg shadow-black/20" onClick={() => openForm()}>
-              <Plus size={22} strokeWidth={2.4} aria-hidden /> Adicionar gasto
-            </button>
+          <div className="mx-auto grid max-w-xl gap-2 px-4 pb-3 *:pointer-events-auto">
+            {inCart > 0 && <button className="btn h-13 w-full bg-ink text-bg shadow-lg shadow-black/20" onClick={() => show({ kind: 'cart' })}><ShoppingCart size={20} aria-hidden /> Ver carrinho ({inCart})</button>}
+            {main ? (
+              <div className="flex gap-2">
+                <button className="btn btn-primary h-13 min-w-0 flex-1 gap-1.5 px-2 text-base whitespace-nowrap shadow-lg shadow-black/20" onClick={main.run}><main.icon size={21} strokeWidth={2.4} aria-hidden /> {main.label}</button>
+                <button className="btn glass h-13 shrink-0 gap-1 px-4 text-base text-accent shadow-lg shadow-black/15" aria-label="Adicionar gasto" onClick={() => show({ kind: 'expense' })}><Plus size={19} strokeWidth={2.4} aria-hidden /> Gasto</button>
+              </div>
+            ) : <button className="btn btn-primary h-14 w-full shadow-lg shadow-black/20" onClick={() => show({ kind: 'expense' })}><Plus size={22} strokeWidth={2.4} aria-hidden /> Adicionar gasto</button>}
           </div>
         )}
-        <nav aria-label="Principal" className="pointer-events-auto border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]">
-          <div className="mx-auto grid max-w-xl grid-cols-3">
+        <nav aria-label="Principal" className="glass pointer-events-auto border-t border-line px-1 pb-[env(safe-area-inset-bottom)]">
+          <div className="mx-auto flex max-w-xl justify-between">
             {TABS.map(({ id, label, icon: Icon }) => (
               <button key={id} onClick={() => go(id)} aria-current={tab === id ? 'page' : undefined}
-                className={`flex h-16 flex-col items-center justify-center gap-1 text-xs font-medium ${tab === id ? 'text-accent' : 'text-muted'}`}>
-                <Icon size={22} strokeWidth={tab === id ? 2.3 : 1.8} aria-hidden />{label}
+                className={`flex h-[3.6rem] flex-auto flex-col items-center justify-center gap-1 text-[10.5px] font-medium tracking-tight ${tab === id ? 'text-accent' : 'text-muted'}`}>
+                <Icon size={24} strokeWidth={tab === id ? 2.1 : 1.6} aria-hidden />{label}
               </button>
             ))}
           </div>
@@ -81,16 +122,47 @@ export function App() {
   return (
     <>
       {content}
-      {form && group && <ExpenseForm expense={form.expense} categories={s.categories} today={today} onClose={() => setForm(null)} />}
-      {invite && <JoinDialog code={invite} onClose={closeInvite} onDone={() => go('home')} />}
+      {group && open?.kind === 'expense' && <ExpenseForm expense={open.row} categories={s.categories} cards={s.cards} today={today} onClose={close} />}
+      {group && open?.kind === 'income' && <IncomeForm income={open.row} today={today} onClose={close} />}
+      {group && open?.kind === 'debt' && <DebtForm debt={open.row} onClose={close} />}
+      {group && open?.kind === 'item' && <ItemForm s={s} list={open.list} item={open.row} today={today} onClose={close} />}
+      {group && open?.kind === 'cart' && <CartDialog s={s} items={items} today={today} onClose={close} />}
+      {invite && <JoinDialog code={invite} onClose={closeInvite} onDone={() => go('expenses')} />}
       {toast}
     </>
+  )
+}
+
+/** Avisos que valem em qualquer aba: sem internet e alterações recusadas pelo servidor. */
+function Alerts({ s }: { s: State }) {
+  const pending = s.ops.filter((o) => !o.error && o.table !== 'photos').length
+  const rejected = s.ops.filter((o) => o.error)
+  if (s.online && !rejected.length) return null
+  const box = (key: string | number, children: ReactNode, alert = false) => (
+    <div key={key} role={alert ? 'alert' : 'status'} className="rounded-2xl bg-warn-bg px-4 py-3 text-[15px] text-warn-ink">{children}</div>
+  )
+  return (
+    <div className="grid grid-cols-1 gap-2 px-4 pt-[calc(1rem+env(safe-area-inset-top))]">
+      {!s.online && box('offline', <span className="flex items-center gap-2.5"><CloudOff size={18} className="shrink-0" aria-hidden />
+        <span>Sem internet. {pending > 0 && `${pending === 1 ? '1 alteração será enviada' : `${pending} alterações serão enviadas`} quando a conexão voltar.`}</span></span>)}
+      {rejected.map((o) => {
+        const { description, name, amount_cents } = o.values as { description?: string; name?: string; amount_cents?: number }
+        const what = o.table === 'photos' ? 'Uma foto' : (description ?? name ?? 'Uma alteração') + (amount_cents ? ` (${formatBRL(amount_cents)})` : '')
+        return box(o.key!, <>
+          <p><strong>{what}</strong>: {o.kind === 'delete' ? 'a exclusão não foi feita.' : 'não foi salvo no grupo.'} {o.error}</p>
+          <div className="-mb-2 flex gap-5 font-semibold">
+            <button className="h-11" onClick={() => retryOp(o)}>Tentar de novo</button>
+            <button className="h-11" onClick={() => discardOp(o)}>Descartar</button>
+          </div>
+        </>, true)
+      })}
+    </div>
   )
 }
 
 const Loading = ({ online }: { online: boolean }) => (
   <main className="grid min-h-dvh place-content-center justify-items-center gap-3 px-8 text-center text-muted" role="status">
     {online ? <><img src="./icon.svg" alt="" className="size-14 animate-pulse" /><p>Carregando…</p></>
-      : <><CloudOff size={32} aria-hidden /><p>Sem internet. Conecte-se uma vez para carregar seus gastos neste aparelho.</p></>}
+      : <><CloudOff size={32} aria-hidden /><p>Sem internet. Conecte-se uma vez para carregar seus dados neste aparelho.</p></>}
   </main>
 )

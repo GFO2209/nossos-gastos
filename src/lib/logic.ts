@@ -2,30 +2,48 @@
 
 export type Role = 'admin' | 'member' | 'viewer'
 
-export interface Expense {
+/** Campos comuns a tudo que o grupo registra. */
+export interface Row {
   id: string
   group_id: string
   user_id: string
-  amount_cents: number
-  description: string
-  category_id: string | null
-  spent_on: string // AAAA-MM-DD
   created_at: string
   updated_at: string
   deleted_at: string | null
   pending?: boolean // ainda não confirmado pelo servidor
 }
+export interface Expense extends Row {
+  amount_cents: number
+  description: string
+  category_id: string | null
+  card_id: string | null
+  spent_on: string // AAAA-MM-DD
+}
+export interface Income extends Row { amount_cents: number; description: string; received_on: string }
+export interface Debt extends Row { amount_cents: number; description: string; negotiated: boolean; terms: string }
+export interface Item extends Row {
+  list: 'wish' | 'essential'
+  name: string
+  photo_id: string | null
+  added_on: string
+  last_bought_on: string | null
+  in_cart: boolean
+}
+export interface Tables { expenses: Expense; incomes: Income; debts: Debt; items: Item }
+export type Table = keyof Tables
+export const TABLES: Table[] = ['expenses', 'incomes', 'debts', 'items']
 
-export type ExpenseInput = Pick<Expense, 'amount_cents' | 'description' | 'category_id' | 'spent_on'>
+export type ExpenseInput = Pick<Expense, 'amount_cents' | 'description' | 'category_id' | 'card_id' | 'spent_on'>
 
 /** Alteração feita neste aparelho que ainda precisa chegar ao servidor. */
 export interface Op {
   key?: number
   userId: string
   groupId: string
-  expenseId: string
+  table: Table | 'photos'
+  id: string // id da linha
   kind: 'insert' | 'update' | 'delete'
-  input?: ExpenseInput
+  values: Record<string, unknown>
   at: string
   error?: string // recusado pelo servidor; aguarda decisão da pessoa
 }
@@ -65,11 +83,11 @@ export function formatMoment(ts: string, now: Date = new Date()): string {
   return `${formatDate(isoDate(d))} às ${time}`
 }
 
-export function validateExpense(e: ExpenseInput, today = isoDate()): Partial<Record<'amount' | 'description' | 'date', string>> {
+export function validateExpense(e: Pick<ExpenseInput, 'amount_cents' | 'description' | 'spent_on'>, today = isoDate()): Partial<Record<'amount' | 'description' | 'date', string>> {
   const errors: ReturnType<typeof validateExpense> = {}
-  if (!Number.isInteger(e.amount_cents) || e.amount_cents < 1) errors.amount = 'Digite o valor do gasto.'
+  if (!Number.isInteger(e.amount_cents) || e.amount_cents < 1) errors.amount = 'Digite o valor.'
   else if (e.amount_cents > MAX_CENTS) errors.amount = 'Valor alto demais.'
-  if (!e.description.trim()) errors.description = 'Escreva com o que foi o gasto.'
+  if (!e.description.trim()) errors.description = 'Escreva uma descrição.'
   if (!/^\d{4}-\d{2}-\d{2}$/.test(e.spent_on) || e.spent_on < '2000-01-01') errors.date = 'Escolha uma data válida.'
   else if (e.spent_on > today) errors.date = 'A data não pode estar no futuro.'
   return errors
@@ -78,7 +96,7 @@ export function validateExpense(e: ExpenseInput, today = isoDate()): Partial<Rec
 // ---------------------------------------------------------------- Sincronização
 
 /** Junta linhas do servidor às locais. Cada id existe uma única vez; vence a versão mais nova. */
-export function mergeRows(current: ReadonlyMap<string, Expense>, incoming: Expense[]): Map<string, Expense> {
+export function mergeRows<T extends Row>(current: ReadonlyMap<string, T>, incoming: T[]): Map<string, T> {
   const next = new Map(current)
   for (const row of incoming) {
     const old = next.get(row.id)
@@ -87,33 +105,76 @@ export function mergeRows(current: ReadonlyMap<string, Expense>, incoming: Expen
   return next
 }
 
-/** O que a tela mostra: dados do servidor + alterações locais ainda na fila. */
-export function visibleExpenses(rows: ReadonlyMap<string, Expense>, ops: Op[]): Expense[] {
-  const view = new Map(rows)
-  for (const op of ops) {
-    if (op.error) continue
-    const row = view.get(op.expenseId)
-    if (op.kind === 'insert') {
-      if (!row && op.input)
-        view.set(op.expenseId, {
-          id: op.expenseId, group_id: op.groupId, user_id: op.userId, ...op.input,
-          created_at: op.at, updated_at: op.at, deleted_at: null, pending: true,
-        })
-    } else if (op.kind === 'update') {
-      if (row) view.set(op.expenseId, { ...row, ...op.input, pending: true })
-    } else {
-      view.delete(op.expenseId)
-    }
-  }
-  return [...view.values()]
-    .filter((e) => !e.deleted_at)
-    .sort((a, b) =>
-      a.spent_on !== b.spent_on
-        ? (a.spent_on < b.spent_on ? 1 : -1)
-        : Date.parse(b.created_at) - Date.parse(a.created_at) || (a.id < b.id ? 1 : -1))
+const DEFAULTS: { [K in Table]: Partial<Tables[K]> } = {
+  expenses: { category_id: null, card_id: null },
+  incomes: {},
+  debts: { negotiated: false, terms: '' },
+  items: { photo_id: null, last_bought_on: null, in_cart: false },
 }
 
-export const sumCents = (list: Expense[]) => list.reduce((t, e) => t + e.amount_cents, 0)
+/** O que a tela mostra: dados do servidor + alterações locais ainda na fila, sem os excluídos. */
+export function applyOps<K extends Table>(table: K, rows: ReadonlyMap<string, Tables[K]>, ops: Op[]): Tables[K][] {
+  const view = new Map(rows)
+  for (const op of ops) {
+    if (op.error || op.table !== table) continue
+    const row = view.get(op.id)
+    if (op.kind === 'insert') {
+      if (!row)
+        view.set(op.id, {
+          ...DEFAULTS[table], id: op.id, group_id: op.groupId, user_id: op.userId, ...op.values,
+          created_at: op.at, updated_at: op.at, deleted_at: null, pending: true,
+        } as unknown as Tables[K])
+    } else if (op.kind === 'update') {
+      if (row) view.set(op.id, { ...row, ...op.values, pending: true })
+    } else {
+      view.delete(op.id)
+    }
+  }
+  return [...view.values()].filter((r) => !r.deleted_at)
+}
+
+const byCreated = (a: Row, b: Row) => Date.parse(b.created_at) - Date.parse(a.created_at) || (a.id < b.id ? 1 : -1)
+/** Do mais recente ao mais antigo, pela data informada. */
+export const newestFirst = <T extends Row>(list: T[], date: (r: T) => string): T[] =>
+  [...list].sort((a, b) => (date(a) !== date(b) ? (date(a) < date(b) ? 1 : -1) : byCreated(a, b)))
+export const visibleExpenses = (rows: ReadonlyMap<string, Expense>, ops: Op[]) =>
+  newestFirst(applyOps('expenses', rows, ops), (e) => e.spent_on)
+
+/** Wishlist: quem espera há mais tempo aparece primeiro. */
+export const oldestFirst = (list: Item[]) =>
+  [...list].sort((a, b) => (a.added_on !== b.added_on ? (a.added_on < b.added_on ? -1 : 1) : -byCreated(a, b)))
+
+/** Só o que mudou: duas pessoas podem editar campos diferentes sem uma desfazer a outra. */
+export function changes<T extends object>(before: T, after: Partial<T>): Partial<T> {
+  return Object.fromEntries(Object.entries(after).filter(([k, v]) => before[k as keyof T] !== v)) as Partial<T>
+}
+
+/** Separa por mês, mantendo a ordem recebida. */
+export function byMonth<T>(list: T[], date: (r: T) => string): [string, T[]][] {
+  const m = new Map<string, T[]>()
+  for (const r of list) {
+    const k = monthOf(date(r))
+    if (!m.has(k)) m.set(k, [])
+    m.get(k)!.push(r)
+  }
+  return [...m]
+}
+
+/** "hoje", "ontem", "há 3 dias", "há 2 meses"… */
+export function timeSince(iso: string, today = isoDate()): string {
+  const days = Math.round((Date.parse(today) - Date.parse(iso)) / 864e5)
+  if (days <= 0) return 'hoje'
+  if (days === 1) return 'ontem'
+  if (days < 31) return `há ${days} dias`
+  const [y, m, d] = iso.split('-').map(Number)
+  const [ty, tm, td] = today.split('-').map(Number)
+  const months = Math.max(1, (ty - y) * 12 + tm - m - (td < d ? 1 : 0))
+  if (months < 12) return months === 1 ? 'há 1 mês' : `há ${months} meses`
+  const years = Math.floor(months / 12)
+  return years === 1 ? 'há 1 ano' : `há ${years} anos`
+}
+
+export const sumCents = (list: { amount_cents: number }[]) => list.reduce((t, e) => t + e.amount_cents, 0)
 
 export function totalsByUser(list: Expense[]): Map<string, number> {
   const m = new Map<string, number>()
@@ -121,7 +182,7 @@ export function totalsByUser(list: Expense[]): Map<string, number> {
   return m
 }
 
-export interface Filters { text: string; user: string; category: string; from: string; to: string }
+export interface Filters { text: string; user: string; category: string; card: string; from: string; to: string }
 
 const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 export function filterExpenses(list: Expense[], f: Filters): Expense[] {
@@ -130,6 +191,7 @@ export function filterExpenses(list: Expense[], f: Filters): Expense[] {
     (!text || plain(e.description).includes(text)) &&
     (!f.user || e.user_id === f.user) &&
     (!f.category || (f.category === 'none' ? !e.category_id : e.category_id === f.category)) &&
+    (!f.card || (f.card === 'none' ? !e.card_id : e.card_id === f.card)) &&
     (!f.from || e.spent_on >= f.from) &&
     (!f.to || e.spent_on <= f.to))
 }

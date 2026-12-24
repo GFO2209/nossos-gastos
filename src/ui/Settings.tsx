@@ -1,14 +1,15 @@
-import { ChevronRight, Copy, Pencil, Plus, Share2, Trash2 } from 'lucide-react'
+import { ChevronRight, Copy, CreditCard, Pencil, Plus, Share2, Trash2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { install, isInstalled, isIOS, useInstallOffer } from '../lib/install.ts'
 import type { Role } from '../lib/logic.ts'
 import {
-  archiveCategory, createGroup, leaveGroup, notify, openGroup, removeMember, renameGroup, renameMe, rotateInvite,
-  saveCategory, setRole, signOut, type Category, type Group, type Member, type State, type User,
+  archiveCard, archiveCategory, createGroup, leaveGroup, notify, openGroup, removeMember, renameGroup, renameMe, rotateInvite,
+  saveCard, saveCategory, setRole, signOut, type Card, type Category, type Group, type Member, type State, type User,
 } from '../lib/store.ts'
 import { getTheme, setTheme, type Theme } from '../lib/theme.ts'
 import { copy } from './Auth.tsx'
-import { CategoryIcon, Confirm, Dialog, ErrorText, ICONS, memberColor, NameForm, useAction } from './common.tsx'
+import { CategoryIcon, Confirm, Dialog, ErrorText, ICONS, memberColor, NameForm, Page, useAction } from './common.tsx'
+import { Segmented } from './fields.tsx'
 import { CodeForm, inviteLink, JoinDialog } from './Join.tsx'
 
 const ROLES: Record<Role, { label: string; help: string }> = {
@@ -22,10 +23,11 @@ type Open =
   | { kind: 'join'; code: string }
   | { kind: 'member'; member: Member }
   | { kind: 'category'; category?: Category }
+  | { kind: 'card'; card?: Card }
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section className="mt-6">
-    <h2 className="px-1 pb-2 font-semibold">{title}</h2>
+  <section className="mb-7">
+    <h2 className="px-4 pb-2 text-[15px] font-medium text-muted">{title}</h2>
     <div className="card divide-y divide-line overflow-hidden">{children}</div>
   </section>
 )
@@ -52,8 +54,7 @@ export function Settings({ s, user, group }: { s: State; user: User; group: Grou
   }
 
   return (
-    <main className="px-4 pt-[calc(1.25rem+env(safe-area-inset-top))]">
-      <h1 className="pl-1 text-2xl font-bold tracking-tight">Configurações</h1>
+    <Page title="Configurações">
 
       <Section title="Convidar">
         <div className="px-4 py-4">
@@ -77,13 +78,22 @@ export function Settings({ s, user, group }: { s: State; user: User; group: Grou
         ))}
       </Section>
 
+      <Section title="Cartões">
+        {s.cards.filter((c) => !c.archived).map((c) => (
+          <Row key={c.id} onClick={canWrite ? () => setOpen({ kind: 'card', card: c }) : undefined} end={canWrite && <Pencil size={16} aria-hidden />}>
+            <CreditCard size={20} strokeWidth={1.9} aria-hidden /><span className="truncate">{c.name}</span>
+          </Row>
+        ))}
+        {canWrite && <Row onClick={() => setOpen({ kind: 'card' })} end={<></>}><Plus size={20} className="text-accent" aria-hidden /><span className="text-accent">Novo cartão</span></Row>}
+      </Section>
+
       <Section title="Categorias">
         {s.categories.filter((c) => !c.archived).map((c) => (
           <Row key={c.id} onClick={canWrite ? () => setOpen({ kind: 'category', category: c }) : undefined} end={canWrite && <Pencil size={16} aria-hidden />}>
             <CategoryIcon name={c.icon} /><span className="truncate">{c.name}</span>
           </Row>
         ))}
-        {canWrite && <Row onClick={() => setOpen({ kind: 'category' })} end={<></>}><Plus size={20} className="text-accent" aria-hidden /><span className="font-medium text-accent">Nova categoria</span></Row>}
+        {canWrite && <Row onClick={() => setOpen({ kind: 'category' })} end={<></>}><Plus size={20} className="text-accent" aria-hidden /><span className="text-accent">Nova categoria</span></Row>}
       </Section>
 
       <Section title="Grupos">
@@ -99,11 +109,8 @@ export function Settings({ s, user, group }: { s: State; user: User; group: Grou
       </Section>
 
       <Section title="Aparência">
-        <div className="grid grid-cols-3 gap-1 p-1.5" role="radiogroup" aria-label="Tema">
-          {([['system', 'Automático'], ['light', 'Claro'], ['dark', 'Escuro']] as [Theme, string][]).map(([t, label]) => (
-            <button key={t} role="radio" aria-checked={theme === t} onClick={() => { setTheme(t); pickTheme(t) }}
-              className={`h-11 rounded-xl text-sm font-medium ${theme === t ? 'bg-accent text-on-accent' : 'text-muted'}`}>{label}</button>
-          ))}
+        <div className="p-3">
+          <Segmented<Theme> label="Tema" value={theme} options={[['system', 'Automático'], ['light', 'Claro'], ['dark', 'Escuro']]} onChange={(t) => { setTheme(t); pickTheme(t) }} />
         </div>
       </Section>
 
@@ -137,7 +144,8 @@ export function Settings({ s, user, group }: { s: State; user: User; group: Grou
         text={`${pending === 1 ? '1 alteração ainda não chegou' : `${pending} alterações ainda não chegaram`} ao grupo. Ela${pending === 1 ? ' fica guardada' : 's ficam guardadas'} neste aparelho até você entrar de novo.`} onConfirm={signOut} />}
       {open?.kind === 'member' && <MemberDialog group={group} member={open.member} me={open.member.id === user.id} onClose={close} />}
       {open?.kind === 'category' && <CategoryDialog group={group} category={open.category} onClose={close} />}
-    </main>
+      {open?.kind === 'card' && <CardDialog group={group} card={open.card} onClose={close} />}
+    </Page>
   )
 }
 
@@ -164,6 +172,20 @@ function MemberDialog({ group, member, me, onClose }: { group: Group; member: Me
   )
 }
 
+function CardDialog({ group, card, onClose }: { group: Group; card?: Card; onClose: () => void }) {
+  const [removing, setRemoving] = useState(false)
+  return (
+    <Dialog title={card ? 'Editar cartão' : 'Novo cartão'} onClose={onClose}>
+      <NameForm label="Nome do cartão" initial={card?.name} placeholder="Ex.: Cartão da casa" action="Salvar"
+        onSave={async (name) => { const e = await saveCard(group.id, card?.id, name); if (!e) onClose(); return e }} />
+      {card && <button className="btn mt-2 w-full text-danger" onClick={() => setRemoving(true)}><Trash2 size={18} aria-hidden /> Remover cartão</button>}
+      {removing && card && <Confirm title={`Remover ${card.name}?`} action="Remover" onClose={() => setRemoving(false)}
+        text="Ele some das opções ao lançar um gasto. Os gastos antigos continuam mostrando este cartão."
+        onConfirm={async () => { const e = await archiveCard(card.id); if (!e) onClose(); return e }} />}
+    </Dialog>
+  )
+}
+
 function CategoryDialog({ group, category, onClose }: { group: Group; category?: Category; onClose: () => void }) {
   const [icon, setIcon] = useState(category?.icon ?? 'tag')
   const [removing, setRemoving] = useState(false)
@@ -172,7 +194,7 @@ function CategoryDialog({ group, category, onClose }: { group: Group; category?:
       <div className="mb-4 grid grid-cols-6 gap-2" role="radiogroup" aria-label="Ícone">
         {Object.entries(ICONS).map(([k, { label }]) => (
           <button key={k} type="button" role="radio" aria-checked={icon === k} aria-label={label} onClick={() => setIcon(k)}
-            className={`grid h-12 place-items-center rounded-xl ${icon === k ? 'bg-accent text-on-accent' : 'bg-sunken'}`}><CategoryIcon name={k} /></button>
+            className={`grid h-12 place-items-center rounded-xl ${icon === k ? 'bg-fill text-white' : 'bg-sunken'}`}><CategoryIcon name={k} /></button>
         ))}
       </div>
       <NameForm label="Nome" initial={category?.name} placeholder="Ex.: Animais" action="Salvar"

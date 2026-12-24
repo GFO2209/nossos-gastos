@@ -6,13 +6,15 @@
 import type { RealtimeChannel, Session } from '@supabase/supabase-js'
 import { useSyncExternalStore } from 'react'
 import { addOp, deleteOp, dropCache, putOp, readCache, readOps, writeCache } from './db.ts'
-import { mergeRows, type Expense, type ExpenseInput, type Op, type Role } from './logic.ts'
+import { mergeRows, TABLES, type Op, type Role, type Row, type Table, type Tables } from './logic.ts'
 import { AUTH_KEY, supabase } from './supabase.ts'
 
 export interface User { id: string; email: string; name: string }
 export interface Group { id: string; name: string; invite_code: string; role: Role }
 export interface Member { id: string; name: string; role: Role; active: boolean }
 export interface Category { id: string; name: string; icon: string; position: number; archived: boolean }
+export interface Card { id: string; name: string; position: number; archived: boolean }
+export type Rows = { [K in Table]: ReadonlyMap<string, Tables[K]> }
 
 export interface State {
   user: User | null
@@ -23,7 +25,9 @@ export interface State {
   dataReady: boolean
   members: Member[]
   categories: Category[]
-  rows: ReadonlyMap<string, Expense>
+  cards: Card[]
+  rows: Rows
+  photos: ReadonlyMap<string, string> // id -> data URL
   ops: Op[]
   online: boolean
   live: boolean // Realtime conectado
@@ -35,7 +39,8 @@ const savedUser = (): User | null => {
   try { return JSON.parse(localStorage.getItem(LAST_USER) ?? 'null') } catch { return null }
 }
 
-const EMPTY_GROUP = { dataReady: false, members: [], categories: [], rows: new Map<string, Expense>(), live: false }
+const NO_ROWS: Rows = { expenses: new Map(), incomes: new Map(), debts: new Map(), items: new Map() }
+const EMPTY_GROUP = { dataReady: false, members: [], categories: [], cards: [], rows: NO_ROWS, photos: new Map<string, string>(), live: false }
 
 let state: State = {
   user: savedUser(), recovering: false, groupsReady: false, groups: [], groupId: null,
@@ -74,9 +79,11 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined
 function saveGroupSoon() {
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => {
-    const { user, groupId, dataReady, members, categories, rows } = state
+    const { user, groupId, dataReady, members, categories, cards, rows } = state
     if (user && groupId && dataReady)
-      writeCache(groupKey(user.id, groupId), { members, categories, rows: [...rows.values()] }).catch(() => {})
+      writeCache(groupKey(user.id, groupId), {
+        members, categories, cards, rows: Object.fromEntries(TABLES.map((t) => [t, [...rows[t].values()]])),
+      }).catch(() => {})
   }, 300)
 }
 const saveGroups = () => {
@@ -188,15 +195,28 @@ export async function signOut() {
 
 // ---------------------------------------------------------------- Grupos
 
+type Incoming = { [K in Table]?: Tables[K][] }
+interface CachedGroup { members: Member[]; categories: Category[]; cards?: Card[]; rows: Incoming | Tables['expenses'][] }
+
+const mergeTable = <K extends Table>(rows: Rows, table: K, incoming: Tables[K][]): Rows =>
+  ({ ...rows, [table]: mergeRows<Tables[K]>(rows[table], incoming) })
+const mergeAll = (rows: Rows, incoming: Incoming): Rows =>
+  TABLES.reduce((acc, t) => (incoming[t]?.length ? mergeTable(acc, t, incoming[t] as never[]) : acc), rows)
+
 export async function openGroup(gid: string) {
   const user = state.user
   if (!user || state.groupId === gid) return
   closeChannel()
   set({ groupId: gid, ...EMPTY_GROUP })
-  const cached = await readCache<{ members: Member[]; categories: Category[]; rows: Expense[] }>(groupKey(user.id, gid)).catch(() => undefined)
+  const cached = await readCache<CachedGroup>(groupKey(user.id, gid)).catch(() => undefined)
   if (state.groupId !== gid || state.user?.id !== user.id) return
   if (cached && !state.dataReady)
-    set({ dataReady: true, members: cached.members, categories: cached.categories, rows: mergeRows(state.rows, cached.rows) })
+    set({
+      dataReady: true, members: cached.members, categories: cached.categories, cards: cached.cards ?? [],
+      // a versão anterior do app guardava só a lista de gastos
+      rows: mergeAll(state.rows, Array.isArray(cached.rows) ? { expenses: cached.rows } : cached.rows),
+    })
+  loadPhotos()
   saveGroups()
   openChannel(user.id, gid)
   sync()
@@ -212,12 +232,14 @@ function openChannel(uid: string, gid: string) {
   const mine = `group_id=eq.${gid}`
   const ch = supabase.channel(`grupo:${gid}:${crypto.randomUUID()}`)
   channel = ch
-  ch.on('postgres_changes', { event: '*', schema: 'public', table: 'expenses', filter: mine }, ({ new: row }) => {
-    if (channel === ch && 'id' in row) receive([row as Expense])
-  })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'group_members', filter: mine }, () => sync())
+  for (const table of TABLES)
+    ch.on('postgres_changes', { event: '*', schema: 'public', table, filter: mine }, ({ new: row }) => {
+      if (channel === ch && 'id' in row) receive(table, row as Row)
+    })
+  ch.on('postgres_changes', { event: '*', schema: 'public', table: 'group_members', filter: mine }, () => sync())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'group_members', filter: `user_id=eq.${uid}` }, () => sync())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'categories', filter: mine }, () => sync())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'cards', filter: mine }, () => sync())
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'groups', filter: `id=eq.${gid}` }, () => sync())
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles' }, () => sync())
     // a escuta do banco só vale a partir deste aviso; busca o que mudou nesse meio-tempo
@@ -233,12 +255,41 @@ function reconnect() {
   sync()
 }
 
-function receive(rows: Expense[]) {
-  const own = rows.filter((r) => r.group_id === state.groupId)
-  if (!own.length) return
-  set({ rows: mergeRows(state.rows, own) })
+function receive(table: Table, row: Row) {
+  if (row.group_id !== state.groupId) return
+  set({ rows: mergeTable(state.rows, table, [row as never]) })
   saveGroupSoon()
-  if (own.some((r) => !state.members.some((m) => m.id === r.user_id))) sync()
+  if (table === 'items') loadPhotos()
+  if (!state.members.some((m) => m.id === row.user_id)) sync()
+}
+
+// ---------------------------------------------------------------- Fotos
+
+const photoKey = (id: string) => `${groupKey(state.user!.id, state.groupId!)}:photo:${id}`
+let photosRunning = false
+/** Traz as fotos que faltam: primeiro do aparelho, depois do servidor. Cada uma é baixada uma vez. */
+async function loadPhotos() {
+  if (photosRunning || !state.user || !state.groupId) return
+  photosRunning = true
+  const gid = state.groupId
+  const wanted = () => {
+    const ids = new Set<string>()
+    for (const i of state.rows.items.values()) if (i.photo_id && !i.deleted_at) ids.add(i.photo_id)
+    for (const o of state.ops) if (o.table === 'items' && o.values.photo_id) ids.add(o.values.photo_id as string)
+    return [...ids].filter((id) => !state.photos.has(id))
+  }
+  const show = (found: [string, string][]) => { if (found.length && state.groupId === gid) set({ photos: new Map([...state.photos, ...found]) }) }
+  try {
+    const local = await Promise.all(wanted().map(async (id) => [id, await readCache<string>(photoKey(id))] as const))
+    show(local.filter((x): x is [string, string] => !!x[1]))
+    const missing = wanted()
+    for (let i = 0; i < missing.length && state.groupId === gid; i += 20) {
+      const { data } = await supabase.from('photos').select('id, data').in('id', missing.slice(i, i + 20))
+      if (!data || state.groupId !== gid) break
+      show(data.map((p) => [p.id as string, p.data as string]))
+      await Promise.all(data.map((p) => writeCache(photoKey(p.id as string), p.data)))
+    }
+  } catch { /* tenta de novo na próxima sincronização */ } finally { photosRunning = false }
 }
 
 // ---------------------------------------------------------------- Sincronização
@@ -309,10 +360,11 @@ async function runSync() {
 
   const gid = state.groupId
   const current = () => same() && state.groupId === gid
-  const [membersRes, categoriesRes, rows] = await Promise.all([
+  const [membersRes, categoriesRes, cardsRes, ...lists] = await Promise.all([
     supabase.from('group_members').select('user_id, role, left_at, profiles(name)').eq('group_id', gid).order('joined_at').order('user_id'),
     supabase.from('categories').select('id, name, icon, position, archived_at').eq('group_id', gid).order('position').order('name'),
-    fetchExpenses(gid),
+    supabase.from('cards').select('id, name, position, archived_at').eq('group_id', gid).order('position').order('name'),
+    ...TABLES.map((t) => fetchRows(t, gid)),
   ])
   if (!current()) return
   const members = check(membersRes).map((m) => ({
@@ -320,31 +372,36 @@ async function runSync() {
     name: (m.profiles as unknown as { name: string } | null)?.name ?? 'Integrante',
   }))
   const categories = check(categoriesRes).map(({ archived_at, ...c }) => ({ ...c, archived: !!archived_at }) as Category)
+  const cards = check(cardsRes).map(({ archived_at, ...c }) => ({ ...c, archived: !!archived_at }) as Card)
   fullSyncDone.add(gid)
   const me = members.find((m) => m.id === uid)
   const user = me && me.name !== state.user!.name ? { ...state.user!, name: me.name } : state.user!
   if (user !== state.user) localStorage.setItem(LAST_USER, JSON.stringify(user))
-  set({ user, members, categories, rows: mergeRows(state.rows, rows), dataReady: true })
+  set({
+    user, members, categories, cards, dataReady: true,
+    rows: mergeAll(state.rows, Object.fromEntries(TABLES.map((t, i) => [t, lists[i]])) as Incoming),
+  })
   saveGroupSoon()
+  loadPhotos()
 }
 
 /** Na primeira vez da sessão busca tudo; depois, só o que mudou. */
-async function fetchExpenses(gid: string): Promise<Expense[]> {
+async function fetchRows(table: Table, gid: string): Promise<Row[]> {
   let since = ''
   if (fullSyncDone.has(gid)) {
     let newest = 0
-    for (const r of state.rows.values()) newest = Math.max(newest, Date.parse(r.updated_at))
+    for (const r of state.rows[table].values()) newest = Math.max(newest, Date.parse(r.updated_at))
     // folga de 10 min cobre gravações que terminaram fora de ordem no banco
     if (newest) since = new Date(newest - 600_000).toISOString()
   }
-  const out: Expense[] = []
+  const out: Row[] = []
   const PAGE = 1000
-  let last: Expense | undefined
+  let last: Row | undefined
   for (;;) {
-    let q = supabase.from('expenses').select('*').eq('group_id', gid).order('updated_at').order('id').limit(PAGE)
+    let q = supabase.from(table).select('*').eq('group_id', gid).order('updated_at').order('id').limit(PAGE)
     if (last) q = q.or(`updated_at.gt."${last.updated_at}",and(updated_at.eq."${last.updated_at}",id.gt.${last.id})`)
     else if (since) q = q.gte('updated_at', since)
-    const page = check(await q) as Expense[]
+    const page = check(await q) as Row[]
     out.push(...page)
     if (page.length < PAGE) return out
     last = page[page.length - 1]
@@ -356,8 +413,11 @@ async function fetchExpenses(gid: string): Promise<Expense[]> {
 const withLock = <T,>(fn: () => Promise<T>): Promise<T> =>
   navigator.locks ? navigator.locks.request('nossos-gastos-fila', fn) as Promise<T> : fn()
 
-const setOps = (fn: (ops: Op[]) => Op[], row?: Expense) =>
-  set({ ops: fn(state.ops), ...(row && row.group_id === state.groupId ? { rows: mergeRows(state.rows, [row]) } : {}) })
+const setOps = (fn: (ops: Op[]) => Op[], table?: Op['table'], row?: Row) =>
+  set({
+    ops: fn(state.ops),
+    ...(row && table && table !== 'photos' && row.group_id === state.groupId ? { rows: mergeTable(state.rows, table, [row as never]) } : {}),
+  })
 
 const flush = (uid: string) => withLock(async () => {
   // lê do disco: outra aba pode já ter enviado parte da fila
@@ -374,14 +434,14 @@ const flush = (uid: string) => withLock(async () => {
     if (state.user?.id !== uid) return
     if (!error) {
       await deleteOp(op.key!)
-      setOps((ops) => ops.filter((o) => o.key !== op.key), row)
+      setOps((ops) => ops.filter((o) => o.key !== op.key), op.table, row)
       if (row) saveGroupSoon()
       continue
     }
     // Recusado de vez: não some em silêncio, vai para o aviso da tela inicial.
-    // Se era a criação, as alterações seguintes do mesmo gasto se juntam a ela.
-    const later = op.kind === 'insert' ? queue.filter((o) => o.expenseId === op.expenseId) : []
-    const failed: Op = { ...op, input: later.findLast((o) => o.input)?.input ?? op.input, error: errorText(error, status) }
+    // Se era a criação, as alterações seguintes da mesma linha se juntam a ela.
+    const later = op.kind === 'insert' ? queue.filter((o) => o.id === op.id) : []
+    const failed: Op = { ...op, values: Object.assign({}, op.values, ...later.map((o) => o.values)), error: errorText(error, status) }
     const drop = new Set(later.map((o) => o.key))
     if (later.some((o) => o.kind === 'delete')) drop.add(op.key)
     else await putOp(failed)
@@ -391,33 +451,56 @@ const flush = (uid: string) => withLock(async () => {
   }
 })
 
-async function send(op: Op): Promise<{ row?: Expense; error?: ApiError; status: number }> {
-  const table = supabase.from('expenses')
+async function send(op: Op): Promise<{ row?: Row; error?: ApiError; status: number }> {
+  if (op.table === 'photos') {
+    const r = await supabase.from('photos').insert({ id: op.id, group_id: op.groupId, ...op.values })
+    return { error: r.error && r.error.code !== '23505' ? r.error : undefined, status: r.status }
+  }
   if (op.kind === 'insert') {
-    const r = await table.insert({ id: op.expenseId, group_id: op.groupId, ...op.input }).select().single()
+    const r = await supabase.from(op.table).insert({ id: op.id, group_id: op.groupId, ...op.values }).select().single()
     if (r.error?.code !== '23505') return { row: r.data ?? undefined, error: r.error ?? undefined, status: r.status }
     // já tinha chegado numa tentativa anterior cuja resposta se perdeu
-    const again = await supabase.from('expenses').select('*').eq('id', op.expenseId).maybeSingle()
+    const again = await supabase.from(op.table).select('*').eq('id', op.id).maybeSingle()
     return { row: again.data ?? undefined, error: again.error ?? undefined, status: again.status }
   }
-  const patch = op.kind === 'delete' ? { deleted_at: op.at } : op.input!
-  const r = await table.update(patch).eq('id', op.expenseId).select()
+  const patch = op.kind === 'delete' ? { deleted_at: op.at } : op.values
+  const r = await supabase.from(op.table).update(patch).eq('id', op.id).select()
   if (r.error) return { error: r.error, status: r.status }
-  const row = r.data[0] as Expense | undefined
+  const row = r.data[0] as Row | undefined
   if (!row) return { error: { message: '', code: '42501' }, status: 403 }
   return { row, status: r.status }
 }
 
-async function enqueue(op: Omit<Op, 'userId' | 'groupId' | 'at'>, groupId = state.groupId) {
-  if (!state.user || !groupId) throw new Error('Sem grupo aberto')
-  const saved = await addOp({ ...op, userId: state.user.id, groupId, at: new Date().toISOString() })
-  setOps((ops) => [...ops, saved])
+type Change = Pick<Op, 'table' | 'id' | 'kind'> & { values?: Record<string, unknown> }
+async function enqueue(...list: Change[]) {
+  const { user, groupId } = state
+  if (!user || !groupId) throw new Error('Sem grupo aberto')
+  const at = new Date().toISOString()
+  const saved: Op[] = []
+  for (const c of list) saved.push(await addOp({ values: {}, ...c, userId: user.id, groupId, at }))
+  setOps((ops) => [...ops, ...saved])
   sync()
 }
 
-export const addExpense = (input: ExpenseInput) => enqueue({ kind: 'insert', expenseId: crypto.randomUUID(), input })
-export const updateExpense = (id: string, input: ExpenseInput) => enqueue({ kind: 'update', expenseId: id, input })
-export const removeExpense = (id: string) => enqueue({ kind: 'delete', expenseId: id })
+type Input<K extends Table> = Partial<Omit<Tables[K], keyof Row>>
+export const addRow = <K extends Table>(table: K, values: Input<K>) => enqueue({ table, kind: 'insert', id: crypto.randomUUID(), values })
+export const updateRow = async <K extends Table>(table: K, id: string, values: Input<K>) => {
+  if (Object.keys(values).length) await enqueue({ table, kind: 'update', id, values })
+}
+export const removeRow = (table: Table, id: string) => enqueue({ table, kind: 'delete', id })
+
+/** Guarda a foto neste aparelho e na fila; devolve o id para usar no item. */
+export async function addPhoto(data: string): Promise<string> {
+  const id = crypto.randomUUID()
+  await writeCache(photoKey(id), data)
+  set({ photos: new Map([...state.photos, [id, data]]) })
+  await enqueue({ table: 'photos', kind: 'insert', id, values: { data } })
+  return id
+}
+
+/** Compra feita: tudo que estava no carrinho recebe a data e sai dele. */
+export const finishCart = (ids: string[], today: string) =>
+  enqueue(...ids.map((id): Change => ({ table: 'items', kind: 'update', id, values: { in_cart: false, last_bought_on: today } })))
 
 export async function retryOp(op: Op) {
   const fresh = { ...op, error: undefined }
@@ -473,3 +556,10 @@ export function saveCategory(gid: string, c: { id?: string; name: string; icon: 
 }
 export const archiveCategory = (id: string) =>
   change(supabase.from('categories').update({ archived_at: new Date().toISOString() }).eq('id', id))
+export function saveCard(gid: string, id: string | undefined, name: string) {
+  if (id) return change(supabase.from('cards').update({ name }).eq('id', id))
+  const position = Math.max(0, ...state.cards.map((x) => x.position)) + 1
+  return change(supabase.from('cards').insert({ group_id: gid, name, position }))
+}
+export const archiveCard = (id: string) =>
+  change(supabase.from('cards').update({ archived_at: new Date().toISOString() }).eq('id', id))

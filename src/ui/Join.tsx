@@ -52,7 +52,7 @@ export function CodeForm({ onCode }: { onCode: (code: string) => void }) {
   const [text, setText] = useState('')
   return (
     <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); const c = parseCode(text); if (c) onCode(c) }}>
-      <label className="grid gap-1.5 text-sm font-medium">Código ou link do convite
+      <label className="grid gap-1.5 text-[15px] font-medium">Código ou link do convite
         <input data-autofocus className="field" value={text} onChange={(e) => setText(e.target.value)} required autoCapitalize="characters" autoComplete="off" placeholder="Ex.: K7MWP2QX" />
       </label>
       <button className="btn btn-soft">Usar convite</button>
@@ -65,7 +65,7 @@ export function Welcome() {
   return (
     <main className="mx-auto grid max-w-md gap-8 px-5 pt-[calc(3rem+env(safe-area-inset-top))] pb-10">
       <div>
-        <h1 className="text-3xl font-bold tracking-tight">Comece com um grupo</h1>
+        <h1 className="large-title">Comece com um grupo</h1>
         <p className="mt-2 text-muted">Crie o grupo e convide quem divide os gastos com você, ou entre em um que já existe.</p>
       </div>
       <NameForm label="Nome do grupo" placeholder="Ex.: Casa" action="Criar grupo" onSave={createGroup} />

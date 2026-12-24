@@ -3,11 +3,11 @@ import { test } from 'node:test'
 import * as l from '../../src/lib/logic.ts'
 
 const row = (id: string, o: Partial<l.Expense> = {}): l.Expense => ({
-  id, group_id: 'g', user_id: 'u', amount_cents: 100, description: id, category_id: null,
+  id, group_id: 'g', user_id: 'u', amount_cents: 100, description: id, category_id: null, card_id: null,
   spent_on: '2026-12-10', created_at: '2026-12-10T10:00:00Z', updated_at: '2026-12-10T10:00:00Z', deleted_at: null, ...o,
 })
-const op = (kind: l.Op['kind'], id: string, input?: l.ExpenseInput): l.Op => ({ userId: 'u', groupId: 'g', expenseId: id, kind, input, at: '2026-12-11T10:00:00Z' })
-const input = { amount_cents: 15000, description: 'Feira', category_id: null, spent_on: '2026-12-11' }
+const op = (kind: l.Op['kind'], id: string, values: Record<string, unknown> = {}): l.Op => ({ userId: 'u', groupId: 'g', table: 'expenses', id, kind, values, at: '2026-12-11T10:00:00Z' })
+const input = { amount_cents: 15000, description: 'Feira', category_id: null, card_id: null, spent_on: '2026-12-11' }
 const map = (...r: l.Expense[]) => new Map(r.map((e) => [e.id, e]))
 
 test('digitação do valor em centavos', () => {
@@ -40,8 +40,20 @@ test('validação e filtros', () => {
   assert.deepEqual(Object.keys(l.validateExpense({ ...input, amount_cents: 0, description: ' ', spent_on: '2026-12-12' }, '2026-12-11')), ['amount', 'description', 'date'])
   assert.deepEqual(l.validateExpense(input, '2026-12-11'), {})
   const list = [row('1', { description: 'Pão francês' }), row('2', { user_id: 'v', spent_on: '2026-11-30' })]
-  const none = { text: '', user: '', category: '', from: '', to: '' }
+  const none = { text: '', user: '', category: '', card: '', from: '', to: '' }
   assert.equal(l.filterExpenses(list, { ...none, text: 'pao' }).length, 1)
   assert.equal(l.filterExpenses(list, { ...none, from: '2026-12-01' }).length, 1)
   assert.equal(l.filterExpenses(list, { ...none, user: 'v' })[0].id, '2')
+})
+test('wishlist do mais antigo ao mais recente', () => {
+  const item = (id: string, added_on: string) => ({ ...row(id), list: 'wish', name: id, photo_id: null, added_on, last_bought_on: null, in_cart: false }) as unknown as l.Item
+  assert.deepEqual(l.oldestFirst([item('b', '2026-05-01'), item('c', '2026-12-01'), item('a', '2025-01-01')]).map((i) => i.id), ['a', 'b', 'c'])
+})
+test('tempo decorrido', () => {
+  const t = (d: string) => l.timeSince(d, '2026-12-24')
+  assert.deepEqual(['2026-12-24', '2026-12-23', '2026-12-04', '2026-11-20', '2026-06-25', '2025-12-24', '2024-01-01'].map(t),
+    ['hoje', 'ontem', 'há 20 dias', 'há 1 mês', 'há 5 meses', 'há 1 ano', 'há 2 anos'])
+})
+test('edição envia só o que mudou', () => {
+  assert.deepEqual(l.changes({ a: 1, b: 2 }, { a: 1, b: 3 }), { b: 3 })
 })
