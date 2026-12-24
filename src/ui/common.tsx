@@ -1,4 +1,4 @@
-import { Car, HeartPulse, House, PartyPopper, Plane, PawPrint, GraduationCap, ShoppingBag, ShoppingCart, Tag, Utensils, Wifi, X, type LucideIcon } from 'lucide-react'
+import { Car, CreditCard, QrCode, HeartPulse, House, PartyPopper, Plane, PawPrint, GraduationCap, ShoppingBag, ShoppingCart, Tag, Utensils, Wifi, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { formatBRL, formatDate, monthLabel, monthOf, type Expense } from '../lib/logic.ts'
 import type { Member, State } from '../lib/store.ts'
@@ -14,6 +14,11 @@ export const ICONS: Record<string, { icon: LucideIcon; label: string }> = {
 export function CategoryIcon({ name, size = 20 }: { name?: string; size?: number }) {
   const Icon = (ICONS[name ?? ''] ?? ICONS.tag).icon
   return <Icon size={size} strokeWidth={1.9} aria-hidden />
+}
+
+export function PaymentIcon({ name, size = 18 }: { name: string; size?: number }) {
+  const Icon = /\bpix\b/i.test(name) ? QrCode : CreditCard
+  return <Icon size={size} strokeWidth={1.9} className="shrink-0" aria-hidden />
 }
 
 /** Cor fixa de cada pessoa, pela ordem de entrada no grupo. */

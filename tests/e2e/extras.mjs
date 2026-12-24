@@ -15,7 +15,7 @@ const picture = async (p, color) => Buffer.from(await p.evaluate((c) => {
 }, color), 'base64')
 const addItem = async (p, name, color) => {
   await main(p, 'Adicionar item')
-  await p.getByLabel('Nome').fill(name)
+  await p.getByLabel('Nome', { exact: true }).fill(name)
   if (color) {
     await p.locator('input[type=file]').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: await picture(p, color) })
     await p.getByRole('button', { name: 'Trocar foto' }).waitFor()
@@ -31,10 +31,10 @@ try {
   await main(a, 'Criar grupo')
   await total(a, 'R$ 0,00')
   await tab(a, 'Configurações')
-  for (const n of ['Cartão Azul', 'Cartão Verde', 'Cartão Velho']) {
-    await main(a, 'Novo cartão'); await a.getByLabel('Nome do cartão').fill(n); await main(a, 'Salvar'); await a.getByRole('button', { name: n }).waitFor()
+  for (const n of ['Cartão Azul', 'Cartão Verde', 'Cartão Velho', 'PIX']) {
+    await main(a, 'Adicionar cartão ou outra forma'); await a.getByLabel('Nome', { exact: true }).fill(n); await main(a, 'Salvar'); await a.getByRole('button', { name: n }).waitFor()
   }
-  await a.getByRole('button', { name: 'Cartão Verde' }).click(); await a.getByLabel('Nome do cartão').fill('Cartão Rosa'); await main(a, 'Salvar')
+  await a.getByRole('button', { name: 'Cartão Verde' }).click(); await a.getByLabel('Nome', { exact: true }).fill('Cartão Rosa'); await main(a, 'Salvar')
   await a.getByRole('button', { name: 'Cartão Rosa' }).waitFor()
   await b.goto(`${URL}?convite=${await a.getByTestId('invite').textContent()}`); await signup(b, 'Lia')
   await main(b, 'Entrar no grupo'); await total(b, 'R$ 0,00')
@@ -42,16 +42,18 @@ try {
   await tab(a, 'Gastos'); await a.waitForTimeout(2500)
 
   await add(a, '5000', 'Tênis', { cat: 'Cartão Velho' }); await total(b, 'R$ 50,00')
-  await tab(a, 'Configurações'); await a.getByRole('button', { name: 'Cartão Velho' }).click(); await main(a, 'Remover cartão'); await main(a, 'Remover')
+  await tab(a, 'Configurações'); await a.getByRole('button', { name: 'Cartão Velho' }).click(); await main(a, 'Remover'); await a.getByRole('dialog', { name: /^Remover/ }).getByRole('button', { name: 'Remover', exact: true }).click()
   await a.getByRole('button', { name: 'Cartão Velho' }).waitFor({ state: 'hidden' })
   await b.waitForTimeout(1500)
   await b.getByRole('button', { name: 'Adicionar gasto' }).click()
   assert.equal(await b.getByRole('button', { name: 'Cartão Velho' }).count(), 0)
   await b.keyboard.type('8990'); await b.getByLabel('Descrição').fill('Farmácia'); await b.getByRole('button', { name: 'Cartão Rosa' }).click()
+  const pix = await b.getByRole('button', { name: 'PIX' }).boundingBox()
+  assert.ok(pix.x >= 0 && pix.x + pix.width <= 320, 'PIX visível sem rolar para o lado')
   await shot(b, 'x01-gasto-cartao')
   await main(b, 'Salvar despesa'); await total(b, 'R$ 139,90')
   await b.getByText('Paulo · Cartão Velho').waitFor(); await b.getByText('Lia · Cartão Rosa').waitFor()
-  await tab(b, 'Histórico'); await b.getByRole('combobox', { name: 'Cartão' }).selectOption({ label: 'Cartão Rosa' }); await b.getByText('em 1 despesa').waitFor()
+  await tab(b, 'Histórico'); await b.getByRole('combobox', { name: 'Pago com' }).selectOption({ label: 'Cartão Rosa' }); await b.getByText('em 1 despesa').waitFor()
   await shot(b, 'x02-historico')
   ok('cartões: criar, renomear, remover sem perder o histórico, escolher no gasto e filtrar')
 
@@ -119,7 +121,7 @@ try {
   await shot(a, 'x09-essencial')
   ok('carrinho compartilhado, finalizado sem internet e sincronizado depois')
 
-  await a.getByRole('button', { name: 'Editar Café' }).click(); await a.getByLabel('Nome').fill('Café em grãos'); await main(a, 'Tirar foto'); await main(a, 'Salvar alterações')
+  await a.getByRole('button', { name: 'Editar Café' }).click(); await a.getByLabel('Nome', { exact: true }).fill('Café em grãos'); await main(a, 'Tirar foto'); await main(a, 'Salvar alterações')
   await b.getByText('Café em grãos').waitFor()
   assert.equal(await b.locator('li', { hasText: 'Café' }).locator('img').count(), 0)
   await a.getByRole('button', { name: 'Editar Arroz' }).click(); await main(a, 'Excluir da lista'); await main(a, 'Excluir')

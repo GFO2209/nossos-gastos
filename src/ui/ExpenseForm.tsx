@@ -1,21 +1,21 @@
-import { CreditCard, Trash2 } from 'lucide-react'
+import { Trash2 } from 'lucide-react'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { changes, formatBRL, formatDate, monthLabel, monthOf, validateExpense, type Expense } from '../lib/logic.ts'
 import { addRow, notify, removeRow, updateRow, type Card, type Category } from '../lib/store.ts'
-import { CategoryIcon, Confirm, Dialog, ErrorText } from './common.tsx'
+import { CategoryIcon, Confirm, Dialog, ErrorText, PaymentIcon } from './common.tsx'
 import { AmountField, Labeled } from './fields.tsx'
 
 /** Os disponíveis, mais o que já está no gasto (mesmo retirado), que vem primeiro. */
 const choices = <T extends { id: string; archived: boolean }>(list: T[], current?: string | null) =>
   list.filter((c) => !c.archived || c.id === current).sort((a, b) => Number(b.id === current) - Number(a.id === current))
 
-function Chips<T extends { id: string; name: string }>({ label, options, value, onChange, icon }: {
-  label: string; options: T[]; value: string | null; onChange: (id: string | null) => void; icon: (o: T) => ReactNode
+function Chips<T extends { id: string; name: string }>({ label, options, value, onChange, icon, wrap }: {
+  label: string; options: T[]; value: string | null; onChange: (id: string | null) => void; icon: (o: T) => ReactNode; wrap?: boolean
 }) {
   return (
     <fieldset className="min-w-0">
       <legend className="mb-1.5 pl-1 text-[15px] font-medium">{label} <span className="font-normal text-muted">(opcional)</span></legend>
-      <div className="-mx-5 flex gap-2 overflow-x-auto px-5 py-0.5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0">
+      <div className={wrap ? 'flex flex-wrap gap-2' : '-mx-5 flex gap-2 overflow-x-auto px-5 py-0.5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0'}>
         {options.map((o) => (
           <button key={o.id} type="button" aria-pressed={value === o.id} onClick={() => onChange(value === o.id ? null : o.id)}
             className={`flex h-11 max-w-full shrink-0 items-center gap-2 rounded-full px-4 text-[15px] font-medium ${value === o.id ? 'bg-fill text-white' : 'bg-surface'}`}>
@@ -73,7 +73,7 @@ export function ExpenseForm({ expense, categories, cards, today, onClose }: {
           <input ref={descriptionRef} className="field" value={description} maxLength={120} autoComplete="off" autoCapitalize="sentences"
             enterKeyHint="done" placeholder="Ex.: Feira do supermercado" onChange={(e) => setDescription(e.target.value)} />
         </Labeled>
-        {cardOptions.length > 0 && <Chips label="Cartão" options={cardOptions} value={card} onChange={setCard} icon={() => <CreditCard size={18} strokeWidth={1.9} aria-hidden />} />}
+        {cardOptions.length > 0 && <Chips label="Pago com" wrap options={cardOptions} value={card} onChange={setCard} icon={(c) => <PaymentIcon name={c.name} />} />}
         <Chips label="Categoria" options={choices(categories, expense?.category_id)} value={category} onChange={setCategory} icon={(c) => <CategoryIcon name={c.icon} size={17} />} />
         <div>
           <Labeled label="Data" error={errors.date}>

@@ -51,10 +51,10 @@ export function History({ s, user, expenses, today, onEdit }: {
           {s.categories.filter((c) => !c.archived || used.has(c.id)).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           <option value="none">Sem categoria</option>
         </select>
-        <select aria-label="Cartão" className={select(!!card)} value={card} onChange={(e) => setCard(e.target.value)}>
-          <option value="">Cartão</option>
+        <select aria-label="Pago com" className={select(!!card)} value={card} onChange={(e) => setCard(e.target.value)}>
+          <option value="">Pago com</option>
           {s.cards.filter((c) => !c.archived || expenses.some((e) => e.card_id === c.id)).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          <option value="none">Sem cartão</option>
+          <option value="none">Não informado</option>
         </select>
       </div>
       {period === 'custom' && (

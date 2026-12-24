@@ -1,4 +1,4 @@
-import { ChevronRight, Copy, CreditCard, Pencil, Plus, Share2, Trash2 } from 'lucide-react'
+import { ChevronRight, Copy, Pencil, Plus, Share2, Trash2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { install, isInstalled, isIOS, useInstallOffer } from '../lib/install.ts'
 import type { Role } from '../lib/logic.ts'
@@ -8,7 +8,7 @@ import {
 } from '../lib/store.ts'
 import { getTheme, setTheme, type Theme } from '../lib/theme.ts'
 import { copy } from './Auth.tsx'
-import { CategoryIcon, Confirm, Dialog, ErrorText, ICONS, memberColor, NameForm, Page, useAction } from './common.tsx'
+import { CategoryIcon, Confirm, Dialog, ErrorText, ICONS, memberColor, NameForm, Page, PaymentIcon, useAction } from './common.tsx'
 import { Segmented } from './fields.tsx'
 import { CodeForm, inviteLink, JoinDialog } from './Join.tsx'
 
@@ -78,13 +78,13 @@ export function Settings({ s, user, group }: { s: State; user: User; group: Grou
         ))}
       </Section>
 
-      <Section title="Cartões">
+      <Section title="Formas de pagamento">
         {s.cards.filter((c) => !c.archived).map((c) => (
           <Row key={c.id} onClick={canWrite ? () => setOpen({ kind: 'card', card: c }) : undefined} end={canWrite && <Pencil size={16} aria-hidden />}>
-            <CreditCard size={20} strokeWidth={1.9} aria-hidden /><span className="truncate">{c.name}</span>
+            <PaymentIcon name={c.name} size={20} /><span className="truncate">{c.name}</span>
           </Row>
         ))}
-        {canWrite && <Row onClick={() => setOpen({ kind: 'card' })} end={<></>}><Plus size={20} className="text-accent" aria-hidden /><span className="text-accent">Novo cartão</span></Row>}
+        {canWrite && <Row onClick={() => setOpen({ kind: 'card' })} end={<></>}><Plus size={20} className="text-accent" aria-hidden /><span className="text-accent">Adicionar cartão ou outra forma</span></Row>}
       </Section>
 
       <Section title="Categorias">
@@ -175,12 +175,12 @@ function MemberDialog({ group, member, me, onClose }: { group: Group; member: Me
 function CardDialog({ group, card, onClose }: { group: Group; card?: Card; onClose: () => void }) {
   const [removing, setRemoving] = useState(false)
   return (
-    <Dialog title={card ? 'Editar cartão' : 'Novo cartão'} onClose={onClose}>
-      <NameForm label="Nome do cartão" initial={card?.name} placeholder="Ex.: Cartão da casa" action="Salvar"
+    <Dialog title={card ? 'Editar forma de pagamento' : 'Nova forma de pagamento'} onClose={onClose}>
+      <NameForm label="Nome" initial={card?.name} placeholder="Ex.: Cartão da casa, PIX, Dinheiro" action="Salvar"
         onSave={async (name) => { const e = await saveCard(group.id, card?.id, name); if (!e) onClose(); return e }} />
-      {card && <button className="btn mt-2 w-full text-danger" onClick={() => setRemoving(true)}><Trash2 size={18} aria-hidden /> Remover cartão</button>}
+      {card && <button className="btn mt-2 w-full text-danger" onClick={() => setRemoving(true)}><Trash2 size={18} aria-hidden /> Remover</button>}
       {removing && card && <Confirm title={`Remover ${card.name}?`} action="Remover" onClose={() => setRemoving(false)}
-        text="Ele some das opções ao lançar um gasto. Os gastos antigos continuam mostrando este cartão."
+        text="Some das opções ao lançar um gasto. Os gastos antigos continuam mostrando esta forma de pagamento."
         onConfirm={async () => { const e = await archiveCard(card.id); if (!e) onClose(); return e }} />}
     </Dialog>
   )
