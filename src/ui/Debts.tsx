@@ -5,6 +5,8 @@ import { addRow, notify, removeRow, updateRow, type State } from '../lib/store.t
 import { Confirm, Dialog, Empty, ErrorText, Page } from './common.tsx'
 import { AmountField, Labeled, Segmented } from './fields.tsx'
 
+const BANKS = ['Banco do Brasil', 'Banco do Nordeste', 'Banco Inter', 'Banco PAN', 'BMG', 'Bradesco', 'BTG Pactual', 'C6 Bank', 'Caixa', 'Itaú', 'Mercado Pago', 'Neon', 'Nubank', 'PagBank', 'PicPay', 'Safra', 'Santander', 'Sicoob', 'Sicredi', 'Will Bank', 'XP']
+
 export function DebtsPage({ s, debts, onEdit }: { s: State; debts: Debt[]; onEdit?: (d: Debt) => void }) {
   const section = (title: string, list: Debt[], id: string) => (
     <section className="mt-6" data-testid={id}>
@@ -19,7 +21,7 @@ export function DebtsPage({ s, debts, onEdit }: { s: State; debts: Debt[]; onEdi
               <>
                 <span className="min-w-0 flex-1">
                   <span className="block font-medium break-words">{d.description}</span>
-                  {(d.pending || (d.negotiated && d.terms)) && <span className="mt-0.5 block text-[15px] break-words text-muted">{d.pending ? 'Aguardando envio' : d.terms}</span>}
+                  {(d.pending || d.bank || (d.negotiated && d.terms)) && <span className="mt-0.5 block text-[15px] break-words text-muted">{d.pending ? 'Aguardando envio' : [d.bank, d.negotiated && d.terms].filter(Boolean).join(' · ')}</span>}
                 </span>
                 <span className="money font-semibold">{formatBRL(d.amount_cents)}</span>
               </>
@@ -53,19 +55,20 @@ export function DebtForm({ debt, onClose }: { debt?: Debt; onClose: () => void }
   const [description, setDescription] = useState(debt?.description ?? '')
   const [negotiated, setNegotiated] = useState(debt?.negotiated ?? false)
   const [terms, setTerms] = useState(debt?.terms ?? '')
+  const [bank, setBank] = useState(debt?.bank ?? '')
   const [errors, setErrors] = useState<{ amount?: string; description?: string; save?: string }>({})
   const [deleting, setDeleting] = useState(false)
   const saving = useRef(false)
   const descriptionRef = useRef<HTMLInputElement>(null)
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    const input = { amount_cents: cents, description: description.trim(), negotiated, terms: terms.trim() }
+    const input = { amount_cents: cents, description: description.trim(), negotiated, terms: terms.trim(), bank: bank.trim() }
     const { amount, description: text } = validateExpense({ ...input, spent_on: '2000-01-01' })
     setErrors({ amount, description: text })
     if (amount || text || saving.current) return
     saving.current = true
     try {
-      if (debt) await updateRow('debts', debt.id, changes(debt, input))
+      if (debt) await updateRow('debts', debt.id, changes({ ...debt, bank: debt.bank ?? '' }, input))
       else await addRow('debts', input)
       notify('Dívida salva')
       onClose()
@@ -78,6 +81,10 @@ export function DebtForm({ debt, onClose }: { debt?: Debt; onClose: () => void }
         <Labeled label="Dívida" error={errors.description}>
           <input ref={descriptionRef} className="field" value={description} maxLength={120} autoComplete="off" placeholder="Ex.: Empréstimo do banco" onChange={(e) => setDescription(e.target.value)} />
         </Labeled>
+        <Labeled label="Banco" hint="opcional">
+          <input className="field" list="bancos" value={bank} maxLength={40} autoComplete="off" placeholder="Ex.: Itaú" onChange={(e) => setBank(e.target.value)} />
+        </Labeled>
+        <datalist id="bancos">{BANKS.map((b) => <option key={b} value={b} />)}</datalist>
         <Segmented label="Situação" value={negotiated ? 'yes' : 'no'} options={[['no', 'Não negociada'], ['yes', 'Negociada']]} onChange={(v) => setNegotiated(v === 'yes')} />
         {negotiated && (
           <Labeled label="Como ficou o acordo" hint="opcional">

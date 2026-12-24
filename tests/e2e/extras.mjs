@@ -31,8 +31,8 @@ try {
   await main(a, 'Criar grupo')
   await total(a, 'R$ 0,00')
   await tab(a, 'Configurações')
-  for (const n of ['Cartão Azul', 'Cartão Verde', 'Cartão Velho', 'PIX']) {
-    await main(a, 'Adicionar cartão ou outra forma'); await a.getByLabel('Nome', { exact: true }).fill(n); await main(a, 'Salvar'); await a.getByRole('button', { name: n }).waitFor()
+  for (const n of ['Cartão Azul', 'Cartão Verde', 'Cartão Velho']) {
+    await main(a, 'Adicionar forma de pagamento'); await a.getByLabel('Nome', { exact: true }).fill(n); await main(a, 'Salvar'); await a.getByRole('button', { name: n }).waitFor()
   }
   await a.getByRole('button', { name: 'Cartão Verde' }).click(); await a.getByLabel('Nome', { exact: true }).fill('Cartão Rosa'); await main(a, 'Salvar')
   await a.getByRole('button', { name: 'Cartão Rosa' }).waitFor()

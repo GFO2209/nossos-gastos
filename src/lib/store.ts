@@ -6,14 +6,19 @@
 import type { RealtimeChannel, Session } from '@supabase/supabase-js'
 import { useSyncExternalStore } from 'react'
 import { addOp, deleteOp, dropCache, putOp, readCache, readOps, writeCache } from './db.ts'
-import { mergeRows, TABLES, type Op, type Role, type Row, type Table, type Tables } from './logic.ts'
+import { mergeRows, TABLES, type Invoice, type Op, type Role, type Row, type Table, type Tables } from './logic.ts'
 import { AUTH_KEY, supabase } from './supabase.ts'
 
 export interface User { id: string; email: string; name: string }
-export interface Group { id: string; name: string; invite_code: string; role: Role }
+export interface Group { id: string; name: string; invite_code: string; role: Role; timezone?: string; uf?: string | null; city?: string }
 export interface Member { id: string; name: string; role: Role; active: boolean }
 export interface Category { id: string; name: string; icon: string; position: number; archived: boolean }
-export interface Card { id: string; name: string; position: number; archived: boolean }
+export interface CardSettings {
+  name: string; brand: string; holder: string; limit_cents: number | null; color: string
+  due_day: number | null; closing_days: number | null; closing_day_included: boolean; closing_from_adjusted: boolean
+}
+export interface Card extends CardSettings { id: string; kind: 'cash' | 'pix' | 'debit' | 'credit' | 'other'; position: number; archived: boolean }
+export interface Holiday { id: string; name: string; month: number; day: number; year: number | null }
 export type Rows = { [K in Table]: ReadonlyMap<string, Tables[K]> }
 
 export interface State {
@@ -26,6 +31,7 @@ export interface State {
   members: Member[]
   categories: Category[]
   cards: Card[]
+  holidays: Holiday[] // cadastrados pelo grupo
   rows: Rows
   photos: ReadonlyMap<string, string> // id -> data URL
   ops: Op[]
@@ -39,8 +45,8 @@ const savedUser = (): User | null => {
   try { return JSON.parse(localStorage.getItem(LAST_USER) ?? 'null') } catch { return null }
 }
 
-const NO_ROWS: Rows = { expenses: new Map(), incomes: new Map(), debts: new Map(), items: new Map() }
-const EMPTY_GROUP = { dataReady: false, members: [], categories: [], cards: [], rows: NO_ROWS, photos: new Map<string, string>(), live: false }
+const NO_ROWS: Rows = { expenses: new Map(), incomes: new Map(), debts: new Map(), items: new Map(), subscriptions: new Map(), invoices: new Map(), invoice_payments: new Map() }
+const EMPTY_GROUP = { dataReady: false, members: [], categories: [], cards: [], holidays: [], rows: NO_ROWS, photos: new Map<string, string>(), live: false }
 
 let state: State = {
   user: savedUser(), recovering: false, groupsReady: false, groups: [], groupId: null,
@@ -79,10 +85,10 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined
 function saveGroupSoon() {
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => {
-    const { user, groupId, dataReady, members, categories, cards, rows } = state
+    const { user, groupId, dataReady, members, categories, cards, holidays, rows } = state
     if (user && groupId && dataReady)
       writeCache(groupKey(user.id, groupId), {
-        members, categories, cards, rows: Object.fromEntries(TABLES.map((t) => [t, [...rows[t].values()]])),
+        members, categories, cards, holidays, rows: Object.fromEntries(TABLES.map((t) => [t, [...rows[t].values()]])),
       }).catch(() => {})
   }, 300)
 }
@@ -196,7 +202,7 @@ export async function signOut() {
 // ---------------------------------------------------------------- Grupos
 
 type Incoming = { [K in Table]?: Tables[K][] }
-interface CachedGroup { members: Member[]; categories: Category[]; cards?: Card[]; rows: Incoming | Tables['expenses'][] }
+interface CachedGroup { members: Member[]; categories: Category[]; cards?: Card[]; holidays?: Holiday[]; rows: Incoming | Tables['expenses'][] }
 
 const mergeTable = <K extends Table>(rows: Rows, table: K, incoming: Tables[K][]): Rows =>
   ({ ...rows, [table]: mergeRows<Tables[K]>(rows[table], incoming) })
@@ -212,7 +218,7 @@ export async function openGroup(gid: string) {
   if (state.groupId !== gid || state.user?.id !== user.id) return
   if (cached && !state.dataReady)
     set({
-      dataReady: true, members: cached.members, categories: cached.categories, cards: cached.cards ?? [],
+      dataReady: true, members: cached.members, categories: cached.categories, cards: cached.cards ?? [], holidays: cached.holidays ?? [],
       // a versão anterior do app guardava só a lista de gastos
       rows: mergeAll(state.rows, Array.isArray(cached.rows) ? { expenses: cached.rows } : cached.rows),
     })
@@ -240,6 +246,7 @@ function openChannel(uid: string, gid: string) {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'group_members', filter: `user_id=eq.${uid}` }, () => sync())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'categories', filter: mine }, () => sync())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'cards', filter: mine }, () => sync())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'group_holidays', filter: mine }, () => sync())
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'groups', filter: `id=eq.${gid}` }, () => sync())
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles' }, () => sync())
     // a escuta do banco só vale a partir deste aviso; busca o que mudou nesse meio-tempo
@@ -260,7 +267,7 @@ function receive(table: Table, row: Row) {
   set({ rows: mergeTable(state.rows, table, [row as never]) })
   saveGroupSoon()
   if (table === 'items') loadPhotos()
-  if (!state.members.some((m) => m.id === row.user_id)) sync()
+  if (row.user_id && !state.members.some((m) => m.id === row.user_id)) sync()
 }
 
 // ---------------------------------------------------------------- Fotos
@@ -336,7 +343,7 @@ async function runSync() {
   if (!same()) return
 
   const memberships = check(await supabase.from('group_members')
-    .select('role, joined_at, groups(id, name, invite_code)').eq('user_id', uid).is('left_at', null).order('joined_at'))
+    .select('role, joined_at, groups(id, name, invite_code, timezone, uf, city)').eq('user_id', uid).is('left_at', null).order('joined_at'))
   if (!same()) return
   const groups = memberships.flatMap((m) => {
     const g = m.groups as unknown as Omit<Group, 'role'> | null
@@ -360,10 +367,11 @@ async function runSync() {
 
   const gid = state.groupId
   const current = () => same() && state.groupId === gid
-  const [membersRes, categoriesRes, cardsRes, ...lists] = await Promise.all([
+  const [membersRes, categoriesRes, cardsRes, holidaysRes, ...lists] = await Promise.all([
     supabase.from('group_members').select('user_id, role, left_at, profiles(name)').eq('group_id', gid).order('joined_at').order('user_id'),
     supabase.from('categories').select('id, name, icon, position, archived_at').eq('group_id', gid).order('position').order('name'),
-    supabase.from('cards').select('id, name, position, archived_at').eq('group_id', gid).order('position').order('name'),
+    supabase.from('cards').select('id, name, kind, brand, holder, limit_cents, color, due_day, closing_days, closing_day_included, closing_from_adjusted, position, archived_at').eq('group_id', gid).order('position').order('name'),
+    supabase.from('group_holidays').select('id, name, month, day, year').eq('group_id', gid).is('archived_at', null).order('month').order('day'),
     ...TABLES.map((t) => fetchRows(t, gid)),
   ])
   if (!current()) return
@@ -378,7 +386,7 @@ async function runSync() {
   const user = me && me.name !== state.user!.name ? { ...state.user!, name: me.name } : state.user!
   if (user !== state.user) localStorage.setItem(LAST_USER, JSON.stringify(user))
   set({
-    user, members, categories, cards, dataReady: true,
+    user, members, categories, cards, holidays: check(holidaysRes) as Holiday[], dataReady: true,
     rows: mergeAll(state.rows, Object.fromEntries(TABLES.map((t, i) => [t, lists[i]])) as Incoming),
   })
   saveGroupSoon()
@@ -556,10 +564,23 @@ export function saveCategory(gid: string, c: { id?: string; name: string; icon: 
 }
 export const archiveCategory = (id: string) =>
   change(supabase.from('categories').update({ archived_at: new Date().toISOString() }).eq('id', id))
-export function saveCard(gid: string, id: string | undefined, name: string) {
-  if (id) return change(supabase.from('cards').update({ name }).eq('id', id))
+export function saveCard(gid: string, id: string | undefined, values: Partial<CardSettings>, kind: Card['kind'] = 'other') {
+  if (id) return change(supabase.from('cards').update(values).eq('id', id))
   const position = Math.max(0, ...state.cards.map((x) => x.position)) + 1
-  return change(supabase.from('cards').insert({ group_id: gid, name, position }))
+  return change(supabase.from('cards').insert({ ...values, kind, group_id: gid, position }))
 }
+export const rebuildCard = (card: string) => change(supabase.rpc('rebuild_card', { card }))
+export type Plan = Pick<Invoice, 'due_original' | 'due_on' | 'due_reason' | 'closes_on' | 'buys_until'>
+export const previewInvoices = (gid: string, c: CardSettings) => call<Plan[]>(supabase.rpc('preview_invoices', {
+  gid, due_day: c.due_day, closing_days: c.closing_days, day_included: c.closing_day_included, from_adjusted: c.closing_from_adjusted,
+}))
+export interface CardChange { id: number; user_id: string | null; changed_at: string; before: Partial<CardSettings>; after: Partial<CardSettings> }
+export const cardHistory = (card: string) =>
+  call<CardChange[]>(supabase.from('card_history').select('id, user_id, changed_at, before, after').eq('card_id', card).order('id', { ascending: false }).limit(50))
+
+export const savePlace = (gid: string, place: { uf: string | null; city: string; timezone: string }) => change(supabase.from('groups').update(place).eq('id', gid))
+export const listHolidays = (gid: string, y: number) => call<{ day: string; name: string }[]>(supabase.rpc('list_holidays', { gid, y }))
+export const addHoliday = (gid: string, h: Omit<Holiday, 'id'>) => change(supabase.from('group_holidays').insert({ ...h, group_id: gid }))
+export const removeHoliday = (id: string) => change(supabase.from('group_holidays').update({ archived_at: new Date().toISOString() }).eq('id', id))
 export const archiveCard = (id: string) =>
   change(supabase.from('cards').update({ archived_at: new Date().toISOString() }).eq('id', id))

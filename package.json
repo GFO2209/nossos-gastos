@@ -1,7 +1,7 @@
 {
   "name": "nossos-gastos",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "icons": "node scripts/icons.mjs",
     "test": "node --test tests/unit/*.test.ts",
-    "test:e2e": "node tests/e2e/sync.mjs && node tests/e2e/extras.mjs",
+    "test:e2e": "node tests/e2e/sync.mjs && node tests/e2e/extras.mjs && node tests/e2e/faturas.mjs",
     "test:security": "node tests/e2e/security.mjs"
   },
   "dependencies": {

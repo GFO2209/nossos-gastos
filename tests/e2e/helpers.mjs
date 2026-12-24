@@ -19,8 +19,8 @@ export async function device(name, opts = devices['Pixel 7']) {
   return p
 }
 export const shot = async (p, n) => {
-  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && innerWidth <= screen.width), `${n}: conteúdo mais largo que a tela`)
   await p.waitForTimeout(350)
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && innerWidth <= screen.width), `${n}: conteúdo mais largo que a tela`)
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/${n}.png` })
 }
 export const signup = async (p, nome) => {
@@ -34,7 +34,7 @@ export const add = async (p, digits, desc, { cat, date } = {}) => {
   await p.getByRole('button', { name: 'Adicionar gasto' }).first().click()
   await p.keyboard.type(digits) // o campo de valor já vem focado
   await p.getByLabel('Descrição').fill(desc)
-  if (cat) await p.getByRole('button', { name: cat }).click()
+  if (cat) await p.getByRole('dialog').getByRole('button', { name: cat }).click()
   if (date) await p.getByLabel('Data', { exact: true }).fill(date)
   await p.getByRole('button', { name: 'Salvar despesa' }).click()
 }

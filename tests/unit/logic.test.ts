@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import * as l from '../../src/lib/logic.ts'
 
 const row = (id: string, o: Partial<l.Expense> = {}): l.Expense => ({
-  id, group_id: 'g', user_id: 'u', amount_cents: 100, description: id, category_id: null, card_id: null,
+  id, group_id: 'g', user_id: 'u', amount_cents: 100, description: id, category_id: null, card_id: null, invoice_id: null,
   spent_on: '2026-12-10', created_at: '2026-12-10T10:00:00Z', updated_at: '2026-12-10T10:00:00Z', deleted_at: null, ...o,
 })
 const op = (kind: l.Op['kind'], id: string, values: Record<string, unknown> = {}): l.Op => ({ userId: 'u', groupId: 'g', table: 'expenses', id, kind, values, at: '2026-12-11T10:00:00Z' })
@@ -56,4 +56,32 @@ test('tempo decorrido', () => {
 })
 test('edição envia só o que mudou', () => {
   assert.deepEqual(l.changes({ a: 1, b: 2 }, { a: 1, b: 3 }), { b: 3 })
+})
+
+const inv = (id: string, ref_month: string, buys_until: string, due_on: string) =>
+  ({ ...row(id), card_id: 'c', ref_month, buys_until, closes_on: buys_until, due_original: due_on, due_on, due_reason: '' }) as unknown as l.Invoice
+const invoices = [inv('jan', '2027-01-01', '2027-01-02', '2027-01-11'), inv('fev', '2027-02-01', '2027-02-02', '2027-02-10'), inv('mar', '2027-03-01', '2027-03-02', '2027-03-10')]
+test('soma de meses trata meses curtos e virada de ano', () => {
+  assert.deepEqual([l.addMonths('2027-01-31', 1), l.addMonths('2028-01-31', 1), l.addMonths('2026-12-31', 6), l.addMonths('2028-02-29', 12), l.addMonths('2026-12-15', 1)],
+    ['2027-02-28', '2028-02-29', '2027-06-30', '2029-02-28', '2027-01-15'])
+})
+test('fatura prevista para a compra', () => {
+  const f = (d: string) => l.findInvoice(invoices, 'c', d)?.id ?? null
+  assert.deepEqual(['2027-01-02', '2027-01-03', '2027-02-02', '2027-02-03', '2026-12-20', '2026-11-20'].map(f), ['jan', 'fev', 'fev', 'mar', 'jan', null])
+  assert.equal(l.findInvoice(invoices, null, '2027-01-02'), null)
+})
+test('situação, pagamento parcial e compromissos', () => {
+  const buy = [row('a', { amount_cents: 10000, invoice_id: 'jan' }), row('b', { amount_cents: 5000, invoice_id: 'fev' })]
+  const pay = (n: number) => [{ ...row('p'), invoice_id: 'jan', amount_cents: n, paid_on: '2027-01-05' }] as unknown as l.Payment[]
+  const at = (today: string, p: l.Payment[] = []) => l.toBills(invoices, buy, p, today)
+  assert.deepEqual([at('2027-01-02'), at('2027-01-03'), at('2027-01-11'), at('2027-01-12'), at('2027-01-12', pay(10000))].map((b) => b[0].status), ['open', 'closed', 'closed', 'overdue', 'paid'])
+  assert.deepEqual([at('2027-01-05', pay(4000))[0].rest, at('2027-01-05', pay(12000))[0].rest], [6000, 0])
+  const c = l.commitments(at('2027-01-12', pay(4000)), '2027-01-12')
+  assert.deepEqual([c.total, c.overdue, c.in30, c.next?.id], [11000, 6000, 11000, 'fev'])
+  assert.equal(l.commitments(at('2027-01-10'), '2027-01-10').in30, 10000)
+})
+test('assinaturas', () => {
+  const s = (period: l.Period, amount_cents: number) => ({ ...row('s'), service: 's', period, amount_cents, last_paid_on: '2026-08-31' }) as unknown as l.Subscription
+  assert.deepEqual([s('monthly', 1), s('semiannual', 1), s('yearly', 1)].map(l.nextPayment), ['2026-09-30', '2027-02-28', '2027-08-31'])
+  assert.equal(l.perMonth([s('monthly', 5000), s('semiannual', 6000), s('yearly', 12000)]), 7000)
 })

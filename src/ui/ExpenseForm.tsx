@@ -1,6 +1,6 @@
 import { Trash2 } from 'lucide-react'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { changes, formatBRL, formatDate, monthLabel, monthOf, validateExpense, type Expense } from '../lib/logic.ts'
+import { changes, formatBRL, formatDate, monthLabel, monthOf, validateExpense, findInvoice, type Bill, type Expense } from '../lib/logic.ts'
 import { addRow, notify, removeRow, updateRow, type Card, type Category } from '../lib/store.ts'
 import { CategoryIcon, Confirm, Dialog, ErrorText, PaymentIcon } from './common.tsx'
 import { AmountField, Labeled } from './fields.tsx'
@@ -27,8 +27,8 @@ function Chips<T extends { id: string; name: string }>({ label, options, value, 
   )
 }
 
-export function ExpenseForm({ expense, categories, cards, today, onClose }: {
-  expense?: Expense; categories: Category[]; cards: Card[]; today: string; onClose: () => void
+export function ExpenseForm({ expense, categories, cards, bills, today, onClose }: {
+  expense?: Expense; categories: Category[]; cards: Card[]; bills: Bill[]; today: string; onClose: () => void
 }) {
   const [cents, setCents] = useState(expense?.amount_cents ?? 0)
   const [description, setDescription] = useState(expense?.description ?? '')
@@ -64,6 +64,9 @@ export function ExpenseForm({ expense, categories, cards, today, onClose }: {
     }
   }
 
+  const picked = cards.find((c) => c.id === card)
+  const unchanged = expense && expense.card_id === card && expense.spent_on === date
+  const bill = unchanged ? bills.find((b) => b.id === expense.invoice_id) : findInvoice(bills, card, date)
   const cardOptions = choices(cards, expense?.card_id)
   return (
     <Dialog title={expense ? 'Editar gasto' : 'Novo gasto'} onClose={onClose} full>
@@ -73,7 +76,18 @@ export function ExpenseForm({ expense, categories, cards, today, onClose }: {
           <input ref={descriptionRef} className="field" value={description} maxLength={120} autoComplete="off" autoCapitalize="sentences"
             enterKeyHint="done" placeholder="Ex.: Feira do supermercado" onChange={(e) => setDescription(e.target.value)} />
         </Labeled>
-        {cardOptions.length > 0 && <Chips label="Pago com" wrap options={cardOptions} value={card} onChange={setCard} icon={(c) => <PaymentIcon name={c.name} />} />}
+        {cardOptions.length > 0 && (
+          <div>
+            <Chips label="Pago com" wrap options={cardOptions} value={card} onChange={setCard} icon={(c) => <PaymentIcon card={c} />} />
+            {picked?.kind === 'credit' && (
+              <p role="status" className="pt-2 pl-1 text-[15px] text-muted">
+                {!picked.due_day ? 'Informe o vencimento deste cartão na aba Cartões para acompanhar a fatura.'
+                  : bill ? <>Entra na fatura que vence em <strong className="text-ink">{formatDate(bill.due_on)}</strong>.{date > '' && bill.buys_until < today && ` Ela já ${bill.status === 'paid' ? 'foi paga' : 'fechou'}: salvar muda o valor dela.`}</>
+                    : 'Entra na fatura daquele período, que será criada ao salvar.'}
+              </p>
+            )}
+          </div>
+        )}
         <Chips label="Categoria" options={choices(categories, expense?.category_id)} value={category} onChange={setCategory} icon={(c) => <CategoryIcon name={c.icon} size={17} />} />
         <div>
           <Labeled label="Data" error={errors.date}>

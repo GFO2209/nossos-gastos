@@ -1,7 +1,7 @@
-import { Car, CreditCard, QrCode, HeartPulse, House, PartyPopper, Plane, PawPrint, GraduationCap, ShoppingBag, ShoppingCart, Tag, Utensils, Wifi, X, type LucideIcon } from 'lucide-react'
+import { Banknote, Car, CreditCard, QrCode, HeartPulse, House, PartyPopper, Plane, PawPrint, GraduationCap, ShoppingBag, ShoppingCart, Tag, Utensils, Wallet, Wifi, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { formatBRL, formatDate, monthLabel, monthOf, type Expense } from '../lib/logic.ts'
-import type { Member, State } from '../lib/store.ts'
+import type { Card, Member, State } from '../lib/store.ts'
 
 export const ICONS: Record<string, { icon: LucideIcon; label: string }> = {
   cart: { icon: ShoppingCart, label: 'Carrinho' }, food: { icon: Utensils, label: 'Talheres' },
@@ -16,8 +16,9 @@ export function CategoryIcon({ name, size = 20 }: { name?: string; size?: number
   return <Icon size={size} strokeWidth={1.9} aria-hidden />
 }
 
-export function PaymentIcon({ name, size = 18 }: { name: string; size?: number }) {
-  const Icon = /\bpix\b/i.test(name) ? QrCode : CreditCard
+export function PaymentIcon({ card, size = 18 }: { card: Card; size?: number }) {
+  if (card.kind === 'credit') return <span className="h-4 w-6 shrink-0 rounded-[4px] ring-1 ring-white/50" style={{ background: card.color }} aria-hidden />
+  const Icon = { pix: QrCode, cash: Banknote, debit: CreditCard, other: Wallet }[card.kind] ?? Wallet
   return <Icon size={size} strokeWidth={1.9} className="shrink-0" aria-hidden />
 }
 
@@ -162,6 +163,7 @@ export function useToday(iso: () => string): string {
   const [today, setToday] = useState(iso)
   useEffect(() => {
     const check = () => setToday(iso())
+    check()
     const t = setInterval(check, 15_000)
     document.addEventListener('visibilitychange', check)
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', check) }

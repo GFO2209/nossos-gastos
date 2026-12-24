@@ -27,6 +27,11 @@ export function AmountField({ cents, onChange, error, inputRef, onEnter }: {
   )
 }
 
+/** Valor em um campo comum, com a mesma digitação pelos centavos. */
+export const MoneyInput = ({ cents, onChange, placeholder }: { cents: number; onChange: (cents: number) => void; placeholder?: string }) => (
+  <input className="field" inputMode="numeric" autoComplete="off" placeholder={placeholder} value={cents ? `R$ ${formatAmount(cents)}` : ''} onChange={(e) => onChange(digitsToCents(e.target.value))} />
+)
+
 export function Labeled({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: ReactNode }) {
   return (
     <div className="min-w-0">

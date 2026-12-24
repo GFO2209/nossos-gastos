@@ -1,16 +1,19 @@
 import { ChevronRight } from 'lucide-react'
-import { formatBRL, formatMoment, monthLabel, monthOf, sumCents, totalsByUser, type Expense } from '../lib/logic.ts'
+import { commitments, daysBetween, formatBRL, formatDate, formatMoment, monthLabel, monthOf, sumCents, totalsByUser, type Bill, type Expense } from '../lib/logic.ts'
 import type { Group, State, User } from '../lib/store.ts'
 import { Empty, ExpenseRow, memberColor, Page } from './common.tsx'
 
-export function Home({ s, user, group, expenses, today, onEdit, onAll }: {
-  s: State; user: User; group: Group; expenses: Expense[]; today: string; onEdit: (e: Expense) => void; onAll: () => void
+export function Home({ s, user, group, expenses, bills, today, onEdit, onAll, onBills }: {
+  s: State; user: User; group: Group; expenses: Expense[]; today: string; onEdit: (e: Expense) => void; onAll: () => void; bills: Bill[]; onBills: () => void
 }) {
   const month = monthOf(today)
   const list = expenses.filter((e) => monthOf(e.spent_on) === month)
   const total = sumCents(list)
   const byUser = totalsByUser(list)
   const people = s.members.filter((m) => m.active || byUser.has(m.id))
+  const credit = new Set(s.cards.filter((c) => c.kind === 'credit').map((c) => c.id))
+  const due = commitments(bills, today)
+  const days = due.next ? daysBetween(today, due.next.due_on) : 0
   // inclui exclusões: a data é a mesma em todos os aparelhos
   let updated = ''
   for (const r of s.rows.expenses.values()) if (!updated || Date.parse(r.updated_at) > Date.parse(updated)) updated = r.updated_at
@@ -38,6 +41,30 @@ export function Home({ s, user, group, expenses, today, onEdit, onAll }: {
         {updated && <p className="mt-3 border-t border-line pt-3 text-[13px] text-muted">Última atualização: {formatMoment(updated)}</p>}
       </section>
 
+      {credit.size > 0 && (
+        <section className="card mt-4 px-5 py-4" aria-label="Resumo financeiro">
+          <h2 className="text-[13px] font-semibold text-muted">COMPRAS DO MÊS</h2>
+          <dl className="grid gap-1 pt-1">
+            <Line label="Total de despesas" value={formatBRL(total)} />
+            <Line label="No cartão de crédito" value={formatBRL(sumCents(list.filter((e) => e.card_id && credit.has(e.card_id))))} id="on-credit" />
+          </dl>
+          <div className="mt-3 border-t border-line pt-3">
+            <h2 className="text-[13px] font-semibold text-muted">FATURAS A PAGAR</h2>
+            <dl className="grid gap-1 pt-1">
+              <Line label="Em aberto" value={formatBRL(due.total)} id="owed" />
+              <Line label="Nos próximos 30 dias" value={formatBRL(due.in30)} id="in30" />
+              {due.overdue > 0 && <Line label="Já vencido" value={formatBRL(due.overdue)} danger />}
+            </dl>
+            <button className="-mb-2 flex min-h-11 w-full items-center gap-2 py-1.5 text-left text-accent" onClick={onBills}>
+              <span className="min-w-0 flex-1">{due.next
+                ? <>Próxima: {s.cards.find((c) => c.id === due.next!.card_id)?.name}, {formatBRL(due.next.rest)}, {days === 0 ? 'vence hoje' : `vence em ${formatDate(due.next.due_on)}`}</>
+                : 'Ver faturas'}</span>
+              <ChevronRight size={18} className="shrink-0" aria-hidden />
+            </button>
+          </div>
+        </section>
+      )}
+
       <section className="mt-6">
         <div className="flex items-center justify-between pl-4">
           <h2 className="text-xl font-bold tracking-tight">Últimas despesas</h2>
@@ -50,3 +77,7 @@ export function Home({ s, user, group, expenses, today, onEdit, onAll }: {
     </Page>
   )
 }
+
+const Line = ({ label, value, id, danger }: { label: string; value: string; id?: string; danger?: boolean }) => (
+  <div className={`flex justify-between gap-3 py-0.5 ${danger ? 'text-danger' : ''}`}><dt>{label}</dt><dd className="money font-semibold" data-testid={id}>{value}</dd></div>
+)

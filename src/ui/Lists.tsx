@@ -1,4 +1,4 @@
-import { Check, ChevronLeft, Heart, Image as ImageIcon, Minus, Plus, ShoppingBasket, Trash2 } from 'lucide-react'
+import { CalendarSync, Check, ChevronLeft, Heart, Image as ImageIcon, Minus, Plus, ShoppingBasket, Trash2 } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import { changes, formatDate, oldestFirst, timeSince, type Item } from '../lib/logic.ts'
 import { addRow, finishCart, notify, removeRow, updateRow, type State } from '../lib/store.ts'
@@ -10,7 +10,7 @@ export const LIST_NAMES: Record<ListKind, string> = { wish: 'Wishlist', essentia
 
 const count = (n: number) => (n === 1 ? '1 item' : `${n} itens`)
 
-export function ListsPage({ items, onOpen }: { items: Item[]; onOpen: (k: ListKind) => void }) {
+export function ListsPage({ items, subs, onOpen }: { items: Item[]; subs: number; onOpen: (k: ListKind | 'subs') => void }) {
   const tile = (kind: ListKind, Icon: typeof Heart, color: string) => (
     <button onClick={() => onOpen(kind)} className="card grid justify-items-center gap-3 px-3 py-7 transition-transform active:scale-[0.97]">
       <span className="grid size-20 place-items-center rounded-[1.4rem] text-white" style={{ background: color }}><Icon size={40} strokeWidth={1.8} aria-hidden /></span>
@@ -22,6 +22,10 @@ export function ListsPage({ items, onOpen }: { items: Item[]; onOpen: (k: ListKi
       <div className="grid grid-cols-2 gap-4">
         {tile('wish', Heart, '#e0356b')}
         {tile('essential', ShoppingBasket, '#1f8f3f')}
+        <button onClick={() => onOpen('subs')} className="card col-span-2 flex items-center gap-4 px-5 py-5 text-left transition-transform active:scale-[0.97]">
+          <span className="grid size-16 shrink-0 place-items-center rounded-[1.2rem] text-white" style={{ background: '#7a4bd1' }}><CalendarSync size={32} strokeWidth={1.8} aria-hidden /></span>
+          <span><span className="block text-lg font-semibold">Assinaturas</span><span className="text-[15px] text-muted">{subs === 1 ? '1 serviço' : `${subs} serviços`}</span></span>
+        </button>
       </div>
     </Page>
   )
@@ -36,7 +40,7 @@ const Thumb = ({ s, item, size = 'size-14' }: { s: State; item: Item; size?: str
   )
 }
 
-const Back = ({ onBack }: { onBack: () => void }) => (
+export const Back = ({ onBack }: { onBack: () => void }) => (
   <button className="-ml-2 flex h-11 items-center text-accent" onClick={onBack}><ChevronLeft size={26} aria-hidden /> Listas</button>
 )
 

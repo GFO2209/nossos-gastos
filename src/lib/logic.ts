@@ -18,9 +18,10 @@ export interface Expense extends Row {
   category_id: string | null
   card_id: string | null
   spent_on: string // AAAA-MM-DD
+  invoice_id: string | null // definido pelo servidor
 }
 export interface Income extends Row { amount_cents: number; description: string; received_on: string }
-export interface Debt extends Row { amount_cents: number; description: string; negotiated: boolean; terms: string }
+export interface Debt extends Row { amount_cents: number; description: string; negotiated: boolean; terms: string; bank: string }
 export interface Item extends Row {
   list: 'wish' | 'essential'
   name: string
@@ -29,9 +30,22 @@ export interface Item extends Row {
   last_bought_on: string | null
   in_cart: boolean
 }
-export interface Tables { expenses: Expense; incomes: Income; debts: Debt; items: Item }
+export type Period = 'monthly' | 'semiannual' | 'yearly'
+export interface Subscription extends Row { service: string; period: Period; last_paid_on: string; amount_cents: number }
+export interface Payment extends Row { invoice_id: string; amount_cents: number; paid_on: string }
+/** Só leitura: datas e vínculos são calculados no banco. Não tem autor (user_id vem vazio). */
+export interface Invoice extends Row {
+  card_id: string
+  ref_month: string
+  closes_on: string
+  buys_until: string // último dia de compra que entra nela
+  due_original: string
+  due_on: string // em dia útil
+  due_reason: string
+}
+export interface Tables { expenses: Expense; incomes: Income; debts: Debt; items: Item; subscriptions: Subscription; invoices: Invoice; invoice_payments: Payment }
 export type Table = keyof Tables
-export const TABLES: Table[] = ['expenses', 'incomes', 'debts', 'items']
+export const TABLES: Table[] = ['expenses', 'incomes', 'debts', 'items', 'subscriptions', 'invoices', 'invoice_payments']
 
 export type ExpenseInput = Pick<Expense, 'amount_cents' | 'description' | 'category_id' | 'card_id' | 'spent_on'>
 
@@ -67,6 +81,15 @@ export function digitsToCents(text: string): number {
 const pad = (n: number) => String(n).padStart(2, '0')
 /** Data local do aparelho (não UTC: às 22h no Brasil já é "amanhã" em UTC). */
 export const isoDate = (d: Date = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+/** Hoje no fuso do grupo: os dois aparelhos viram o dia juntos, mesmo em viagem. */
+export const todayIn = (timeZone: string) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+export const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 864e5)
+/** Soma meses; dia 31 em mês curto vira o último dia do mês. */
+export function addMonths(iso: string, n: number): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  const last = new Date(Date.UTC(y, m + n, 0))
+  return `${last.toISOString().slice(0, 8)}${pad(Math.min(d, last.getUTCDate()))}`
+}
 export const monthOf = (iso: string) => iso.slice(0, 7)
 
 const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
@@ -106,10 +129,11 @@ export function mergeRows<T extends Row>(current: ReadonlyMap<string, T>, incomi
 }
 
 const DEFAULTS: { [K in Table]: Partial<Tables[K]> } = {
-  expenses: { category_id: null, card_id: null },
+  expenses: { category_id: null, card_id: null, invoice_id: null },
   incomes: {},
-  debts: { negotiated: false, terms: '' },
+  debts: { negotiated: false, terms: '', bank: '' },
   items: { photo_id: null, last_bought_on: null, in_cart: false },
+  subscriptions: {}, invoices: {}, invoice_payments: {},
 }
 
 /** O que a tela mostra: dados do servidor + alterações locais ainda na fila, sem os excluídos. */
@@ -195,3 +219,64 @@ export function filterExpenses(list: Expense[], f: Filters): Expense[] {
     (!f.from || e.spent_on >= f.from) &&
     (!f.to || e.spent_on <= f.to))
 }
+
+// ---------------------------------------------------------------- Faturas
+
+/**
+ * Fatura em que o servidor vai pôr uma compra: a primeira que ainda aceita compras no dia.
+ * Nulo quando ela ainda não existe neste aparelho (compra antiga): o servidor cria ao salvar.
+ */
+export function findInvoice<T extends Invoice>(invoices: T[], cardId: string | null, date: string): T | null {
+  const list = invoices.filter((v) => v.card_id === cardId).sort((a, b) => (a.buys_until < b.buys_until ? -1 : 1))
+  const i = list.findIndex((v) => v.buys_until >= date)
+  if (i < 0) return null
+  const before = list[i - 1]
+  const complete = before && addMonths(before.ref_month, 1) === list[i].ref_month
+  // fechamentos seguidos ficam sempre a mais de 20 dias um do outro
+  return complete || daysBetween(date, list[i].buys_until) < 20 ? list[i] : null
+}
+
+/** Enquanto a compra espera envio, mostra a fatura prevista. */
+export const withInvoice = (e: Expense, server: Expense | undefined, invoices: Invoice[]): Expense =>
+  !e.pending || (server && server.card_id === e.card_id && server.spent_on === e.spent_on) ? e
+    : { ...e, invoice_id: findInvoice(invoices, e.card_id, e.spent_on)?.id ?? null }
+
+export type InvoiceStatus = 'open' | 'closed' | 'overdue' | 'paid'
+export interface Bill extends Invoice { total: number; paid: number; rest: number; status: InvoiceStatus }
+
+export function toBills(invoices: Invoice[], expenses: Expense[], payments: Payment[], today: string): Bill[] {
+  const sum = <T extends { amount_cents: number; invoice_id: string | null }>(list: T[]) => {
+    const m = new Map<string, number>()
+    for (const r of list) if (r.invoice_id) m.set(r.invoice_id, (m.get(r.invoice_id) ?? 0) + r.amount_cents)
+    return m
+  }
+  const spent = sum(expenses), settled = sum(payments)
+  return invoices.map((v) => {
+    const total = spent.get(v.id) ?? 0, paid = settled.get(v.id) ?? 0
+    const rest = Math.max(0, total - paid)
+    const status: InvoiceStatus = paid > 0 && !rest ? 'paid' : today <= v.buys_until ? 'open' : today <= v.due_on ? 'closed' : rest ? 'overdue' : 'paid'
+    return { ...v, total, paid, rest, status }
+  }).sort((a, b) => (a.due_on !== b.due_on ? (a.due_on < b.due_on ? -1 : 1) : a.id < b.id ? -1 : 1))
+}
+
+/** Compromissos por data de vencimento. Vencidas entram: ainda precisam ser pagas. */
+export function commitments(bills: Bill[], today: string) {
+  const owed = bills.filter((b) => b.rest > 0)
+  const limit = new Date(Date.parse(today) + 30 * 864e5).toISOString().slice(0, 10)
+  return {
+    owed,
+    total: sumRest(owed),
+    next: owed.find((b) => b.due_on >= today) ?? null,
+    overdue: sumRest(owed.filter((b) => b.due_on < today)),
+    in30: sumRest(owed.filter((b) => b.due_on <= limit)),
+  }
+}
+const sumRest = (list: Bill[]) => list.reduce((t, b) => t + b.rest, 0)
+
+// ---------------------------------------------------------------- Assinaturas
+
+export const PERIODS: Record<Period, { label: string; months: number }> = {
+  monthly: { label: 'Mensal', months: 1 }, semiannual: { label: 'Semestral', months: 6 }, yearly: { label: 'Anual', months: 12 },
+}
+export const nextPayment = (s: Subscription) => addMonths(s.last_paid_on, PERIODS[s.period].months)
+export const perMonth = (list: Subscription[]) => Math.round(list.reduce((t, s) => t + s.amount_cents / PERIODS[s.period].months, 0))

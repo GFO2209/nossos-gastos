@@ -1,9 +1,10 @@
-import { Banknote, Clock, CloudOff, HandCoins, ListChecks, Plus, ReceiptText, Settings as SettingsIcon, ShoppingCart } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Banknote, Clock, CloudOff, CreditCard, HandCoins, ListChecks, Plus, ReceiptText, Settings as SettingsIcon, ShoppingCart } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { applyOps, formatBRL, isoDate, newestFirst, visibleExpenses, type Debt, type Expense, type Income, type Item } from '../lib/logic.ts'
-import { discardOp, retryOp, useStore, type State } from '../lib/store.ts'
+import { applyOps, formatBRL, isoDate, newestFirst, toBills, todayIn, visibleExpenses, withInvoice, type Debt, type Expense, type Income, type Item, type Subscription } from '../lib/logic.ts'
+import { discardOp, retryOp, useStore, type Card, type State } from '../lib/store.ts'
 import { Auth, NewPassword } from './Auth.tsx'
+import { CardForm, CardsPage, type CardsView } from './Cards.tsx'
 import { useToday } from './common.tsx'
 import { DebtForm, DebtsPage } from './Debts.tsx'
 import { ExpenseForm } from './ExpenseForm.tsx'
@@ -13,11 +14,13 @@ import { IncomeForm, IncomePage } from './Income.tsx'
 import { clearInvite, JoinDialog, pendingInvite, Welcome } from './Join.tsx'
 import { CartDialog, EssentialPage, ItemForm, ListsPage, WishPage, type ListKind } from './Lists.tsx'
 import { Settings } from './Settings.tsx'
+import { SubscriptionForm, SubscriptionsPage } from './Subscriptions.tsx'
 
 const TABS = [
   { id: 'expenses', label: 'Gastos', icon: ReceiptText },
   { id: 'income', label: 'Entrada', icon: Banknote },
   { id: 'history', label: 'Histórico', icon: Clock },
+  { id: 'cards', label: 'Cartões', icon: CreditCard },
   { id: 'debts', label: 'Dívidas', icon: HandCoins },
   { id: 'lists', label: 'Listas', icon: ListChecks },
   { id: 'settings', label: 'Configurações', icon: SettingsIcon },
@@ -30,16 +33,24 @@ type Open =
   | { kind: 'debt'; row?: Debt }
   | { kind: 'item'; list: ListKind; row?: Item }
   | { kind: 'cart' }
+  | { kind: 'sub'; row?: Subscription }
+  | { kind: 'card'; row?: Card }
 
 export function App() {
   const s = useStore()
-  const today = useToday(isoDate)
+  const timezone = s.groups.find((g) => g.id === s.groupId)?.timezone
+  const today = useToday(useCallback(() => (timezone ? todayIn(timezone) : isoDate()), [timezone]))
   const [tab, setTab] = useState<Tab>('expenses')
-  const [list, setList] = useState<ListKind | null>(null)
+  const [list, setList] = useState<ListKind | 'subs' | null>(null)
+  const [cardsView, setCardsView] = useState<CardsView>('invoices')
   const [open, setOpen] = useState<Open | null>(null)
   const [invite, setInvite] = useState(pendingInvite)
   const ops = useMemo(() => s.ops.filter((o) => o.groupId === s.groupId), [s.ops, s.groupId])
-  const expenses = useMemo(() => visibleExpenses(s.rows.expenses, ops), [s.rows.expenses, ops])
+  const invoices = useMemo(() => [...s.rows.invoices.values()], [s.rows.invoices])
+  const expenses = useMemo(() => visibleExpenses(s.rows.expenses, ops).map((e) => withInvoice(e, s.rows.expenses.get(e.id), invoices)), [s.rows.expenses, ops, invoices])
+  const payments = useMemo(() => newestFirst(applyOps('invoice_payments', s.rows.invoice_payments, ops), (p) => p.paid_on), [s.rows.invoice_payments, ops])
+  const bills = useMemo(() => toBills(invoices, expenses, payments, today), [invoices, expenses, payments, today])
+  const subs = useMemo(() => applyOps('subscriptions', s.rows.subscriptions, ops), [s.rows.subscriptions, ops])
   const incomes = useMemo(() => newestFirst(applyOps('incomes', s.rows.incomes, ops), (i) => i.received_on), [s.rows.incomes, ops])
   const debts = useMemo(() => applyOps('debts', s.rows.debts, ops), [s.rows.debts, ops])
   const items = useMemo(() => applyOps('items', s.rows.items, ops), [s.rows.items, ops])
@@ -50,7 +61,7 @@ export function App() {
     addEventListener('popstate', back)
     return () => removeEventListener('popstate', back)
   }, [])
-  const openList = (k: ListKind) => { history.pushState({ list: k }, ''); setList(k); scrollTo(0, 0) }
+  const openList = (k: ListKind | 'subs') => { history.pushState({ list: k }, ''); setList(k); scrollTo(0, 0) }
 
   const group = s.groups.find((g) => g.id === s.groupId)
   const canWrite = !!group && group.role !== 'viewer'
@@ -74,7 +85,9 @@ export function App() {
   const main: { label: string; icon: typeof Plus; run: () => void; disabled?: boolean } | null =
     tab === 'income' ? { label: 'Adicionar entrada', icon: Plus, run: () => show({ kind: 'income' }) }
       : tab === 'debts' ? { label: 'Adicionar dívida', icon: Plus, run: () => show({ kind: 'debt' }) }
-        : tab === 'lists' && list ? { label: 'Adicionar item', icon: Plus, run: () => show({ kind: 'item', list }) }
+        : tab === 'cards' && cardsView === 'cards' ? { label: 'Adicionar cartão', icon: Plus, run: () => show({ kind: 'card' }) }
+        : tab === 'lists' && list === 'subs' ? { label: 'Nova assinatura', icon: Plus, run: () => show({ kind: 'sub' }) }
+        : tab === 'lists' && list && list !== 'subs' ? { label: 'Adicionar item', icon: Plus, run: () => show({ kind: 'item', list }) }
           : null
   const inCart = tab === 'lists' && list === 'essential' ? items.filter((i) => i.list === 'essential' && i.in_cart).length : 0
 
@@ -84,13 +97,16 @@ export function App() {
     <>
       <div className="mx-auto max-w-xl pb-[calc(12rem+env(safe-area-inset-bottom))]">
         <Alerts s={s} />
-        {tab === 'expenses' && <Home s={s} user={user} group={group} expenses={expenses} today={today} onEdit={(row) => show({ kind: 'expense', row })} onAll={() => go('history')} />}
+        {tab === 'expenses' && <Home s={s} user={user} group={group} expenses={expenses} bills={bills} today={today} onEdit={(row) => show({ kind: 'expense', row })} onAll={() => go('history')} onBills={() => { setCardsView('invoices'); go('cards') }} />}
         {tab === 'income' && <IncomePage s={s} user={user} incomes={incomes} expenses={expenses} today={today} onEdit={canWrite ? (row) => show({ kind: 'income', row }) : undefined} />}
         {tab === 'history' && <History s={s} user={user} expenses={expenses} today={today} onEdit={canWrite ? (row) => show({ kind: 'expense', row }) : undefined} />}
+        {tab === 'cards' && <CardsPage s={s} user={user} group={group} view={cardsView} onView={setCardsView} bills={bills} expenses={expenses} payments={payments} today={today}
+          onCard={canWrite ? (row) => show({ kind: 'card', row }) : undefined} onEdit={canWrite ? (row) => show({ kind: 'expense', row }) : undefined} />}
         {tab === 'debts' && <DebtsPage s={s} debts={debts} onEdit={canWrite ? (row) => show({ kind: 'debt', row }) : undefined} />}
-        {tab === 'lists' && !list && <ListsPage items={items} onOpen={openList} />}
+        {tab === 'lists' && !list && <ListsPage items={items} subs={subs.length} onOpen={openList} />}
         {tab === 'lists' && list === 'wish' && <WishPage s={s} items={items} today={today} onBack={() => history.back()} onEdit={canWrite ? (row) => show({ kind: 'item', list, row }) : undefined} />}
         {tab === 'lists' && list === 'essential' && <EssentialPage s={s} items={items} today={today} onBack={() => history.back()} onEdit={canWrite ? (row) => show({ kind: 'item', list, row }) : undefined} />}
+        {tab === 'lists' && list === 'subs' && <SubscriptionsPage s={s} subs={subs} today={today} onBack={() => history.back()} onEdit={canWrite ? (row) => show({ kind: 'sub', row }) : undefined} />}
         {tab === 'settings' && <Settings s={s} user={user} group={group} />}
       </div>
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10">
@@ -122,10 +138,12 @@ export function App() {
   return (
     <>
       {content}
-      {group && open?.kind === 'expense' && <ExpenseForm expense={open.row} categories={s.categories} cards={s.cards} today={today} onClose={close} />}
+      {group && open?.kind === 'expense' && <ExpenseForm expense={open.row} categories={s.categories} cards={s.cards} bills={bills} today={today} onClose={close} />}
       {group && open?.kind === 'income' && <IncomeForm income={open.row} today={today} onClose={close} />}
       {group && open?.kind === 'debt' && <DebtForm debt={open.row} onClose={close} />}
       {group && open?.kind === 'item' && <ItemForm s={s} list={open.list} item={open.row} today={today} onClose={close} />}
+      {group && open?.kind === 'sub' && <SubscriptionForm sub={open.row} today={today} onClose={close} />}
+      {group && open?.kind === 'card' && <CardForm s={s} group={group} card={open.row} onClose={close} />}
       {group && open?.kind === 'cart' && <CartDialog s={s} items={items} today={today} onClose={close} />}
       {invite && <JoinDialog code={invite} onClose={closeInvite} onDone={() => go('expenses')} />}
       {toast}
@@ -146,8 +164,8 @@ function Alerts({ s }: { s: State }) {
       {!s.online && box('offline', <span className="flex items-center gap-2.5"><CloudOff size={18} className="shrink-0" aria-hidden />
         <span>Sem internet. {pending > 0 && `${pending === 1 ? '1 alteração será enviada' : `${pending} alterações serão enviadas`} quando a conexão voltar.`}</span></span>)}
       {rejected.map((o) => {
-        const { description, name, amount_cents } = o.values as { description?: string; name?: string; amount_cents?: number }
-        const what = o.table === 'photos' ? 'Uma foto' : (description ?? name ?? 'Uma alteração') + (amount_cents ? ` (${formatBRL(amount_cents)})` : '')
+        const { description, name, service, amount_cents } = o.values as { description?: string; name?: string; service?: string; amount_cents?: number }
+        const what = o.table === 'photos' ? 'Uma foto' : (description ?? name ?? service ?? (o.table === 'invoice_payments' ? 'Pagamento de fatura' : 'Uma alteração')) + (amount_cents ? ` (${formatBRL(amount_cents)})` : '')
         return box(o.key!, <>
           <p><strong>{what}</strong>: {o.kind === 'delete' ? 'a exclusão não foi feita.' : 'não foi salvo no grupo.'} {o.error}</p>
           <div className="-mb-2 flex gap-5 font-semibold">
