@@ -82,6 +82,7 @@ try {
   await addItem(a, 'Air fryer', '#c0392b'); await addItem(a, 'Sofá')
   await tab(b, 'Listas'); await b.getByRole('button', { name: /^Wishlist/ }).click()
   await b.getByRole('list', { name: 'Wishlist' }).locator('li', { hasText: 'Air fryer' }).locator('img').waitFor({ timeout: 25_000 })
+  await b.getByText('Sofá').waitFor({ timeout: 25_000 })
   assert.deepEqual(await b.getByRole('list', { name: 'Wishlist' }).locator('li').evaluateAll((l) => l.map((x) => /Air fryer|Sofá/.exec(x.textContent)[0])), ['Air fryer', 'Sofá'])
   await b.getByText(/^Desde \d\d\/\d\d\/\d{4} · hoje$/).first().waitFor()
   const px = await b.locator('li img').first().evaluate((i) => [i.naturalWidth, i.naturalHeight, i.src.length])
