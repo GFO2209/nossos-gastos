@@ -68,6 +68,7 @@ try {
   await a.getByRole('dialog').getByRole('button', { name: 'Fechar' }).click()
   ok('pagamento parcial e total, sem virar gasto novo')
 
+  await is(b, 'owed', 'R$ 60,00')
   await b.evaluate(() => navigator.serviceWorker.ready.then(() => 0)); await b.waitForTimeout(800)
   await b.context().setOffline(true)
   await add(b, '3000', 'Farmácia', { cat: 'Laranjinha' }); await is(b, 'owed', 'R$ 90,00')
