@@ -76,8 +76,14 @@ try {
   await a.getByTestId('negotiated').getByText('12x de R$ 100, todo dia 10').waitFor()
   assert.equal(await a.getByTestId('open').getByText('Loja').count(), 0)
   assert.equal(await text(a.getByTestId('debt-total')), 'R$ 3.700,00')
-  await shot(a, 'x05-dividas')
-  ok('dívida passa de não negociada para negociada nos dois aparelhos')
+  // acordo: de R$ 1.200,00 por R$ 900,00 em 9 vezes, 3 já pagas
+  await b.getByRole('button', { name: /^Editar Loja/ }).click(); await b.getByLabel('Valor da negociação').fill('90000'); await b.getByLabel('Parcelas', { exact: true }).fill('9'); await b.getByLabel('Já pagas').fill('2')
+  await main(b, 'Mais uma parcela paga'); await b.getByText(/^3 de 9 pagas, 9x de R\$.100,00$/).waitFor(); await b.getByLabel('Já pagas').scrollIntoViewIfNeeded(); await shot(b, 'x12-acordo'); await main(b, 'Salvar alterações')
+  const deal = a.getByTestId('negotiated')
+  await deal.getByText('3 de 9 parcelas pagas').waitFor(); await deal.getByText(/^Falta R\$.600,00$/).waitFor(); await deal.getByText(/^era R\$.1\.200,00$/).waitFor()
+  assert.equal(await text(a.getByTestId('debt-total')), 'R$ 3.100,00')
+  await a.waitForTimeout(600); await shot(a, 'x05-dividas')
+  ok('dívida negociada nos dois aparelhos, com valor do acordo, parcelas pagas e quanto falta')
 
   await tab(a, 'Listas'); await shot(a, 'x06-listas')
   await a.getByRole('button', { name: /^Wishlist/ }).click()

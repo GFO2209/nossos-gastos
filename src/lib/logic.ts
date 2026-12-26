@@ -24,7 +24,12 @@ export interface Expense extends Row {
   invoice_ids: (string | null)[] // de cada parcela, na ordem
 }
 export interface Income extends Row { amount_cents: number; description: string; received_on: string }
-export interface Debt extends Row { amount_cents: number; description: string; negotiated: boolean; terms: string; bank: string }
+export interface Debt extends Row {
+  amount_cents: number; description: string; negotiated: boolean; terms: string; bank: string
+  negotiated_cents: number | null // valor do acordo
+  installments: number | null
+  paid_installments: number
+}
 export interface Item extends Row {
   list: 'wish' | 'essential'
   name: string
@@ -134,7 +139,7 @@ export function mergeRows<T extends Row>(current: ReadonlyMap<string, T>, incomi
 const DEFAULTS: { [K in Table]: Partial<Tables[K]> } = {
   expenses: { category_id: null, card_id: null, installments: 1, paid_installments: 0, invoice_id: null, invoice_ids: [] },
   incomes: {},
-  debts: { negotiated: false, terms: '', bank: '' },
+  debts: { negotiated: false, terms: '', bank: '', negotiated_cents: null, installments: null, paid_installments: 0 },
   items: { photo_id: null, last_bought_on: null, in_cart: false },
   subscriptions: {}, invoices: {}, invoice_payments: {},
 }
@@ -299,6 +304,17 @@ export function commitments(bills: Bill[], today: string) {
 /** Limite consumido: tudo que ainda falta pagar, inclusive as parcelas dos próximos meses. */
 export const usedLimit = (bills: Bill[], cardId: string) => sumRest(bills.filter((b) => b.card_id === cardId))
 const sumRest = (list: Bill[]) => list.reduce((t, b) => t + b.rest, 0)
+
+// ---------------------------------------------------------------- Dívidas
+
+/** Situação da dívida: valor que vale hoje (o do acordo, se houver), parcelas e quanto falta. */
+export function debtProgress(d: Debt) {
+  const value = (d.negotiated && d.negotiated_cents) || d.amount_cents
+  const count = (d.negotiated && d.installments) || 0
+  const done = Math.min(d.paid_installments ?? 0, count)
+  const paid = done ? Math.floor(value / count) * done + (value % count) : 0
+  return { value, count, done, rest: value - paid }
+}
 
 // ---------------------------------------------------------------- Assinaturas
 

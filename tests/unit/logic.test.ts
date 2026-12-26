@@ -95,3 +95,11 @@ test('parcelas somam o total e caem em faturas seguidas, também antes do envio'
   // mudar só o número de parcelas mantém a primeira fatura
   assert.deepEqual(parts({ ...e, installments: 2 }, { ...e, installments: 1, invoice_id: 'fev', invoice_ids: ['fev'] }).map((p) => p[0]), ['fev', 'mar'])
 })
+test('dívida negociada: valor do acordo, parcelas pagas e quanto falta', () => {
+  const d = (o: Partial<l.Debt>) => l.debtProgress({ ...row('d'), amount_cents: 100000, negotiated: true, terms: '', bank: '', negotiated_cents: 60001, installments: 6, paid_installments: 0, ...o } as unknown as l.Debt)
+  assert.deepEqual(d({}), { value: 60001, count: 6, done: 0, rest: 60001 })
+  assert.equal(d({ paid_installments: 2 }).rest, 40000)
+  assert.equal(d({ paid_installments: 6 }).rest, 0)
+  assert.deepEqual(d({ negotiated: false, paid_installments: 2 }), { value: 100000, count: 0, done: 0, rest: 100000 })
+  assert.equal(d({ negotiated_cents: null, installments: null }).rest, 100000)
+})

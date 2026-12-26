@@ -121,6 +121,7 @@ await denied(intruso.rpc('preview_invoices', { gid, due_day: 1, closing_days: 1,
 await denied(intruso.rpc('list_holidays', { gid, y: 2027 }), 'estranho vê feriados do grupo')
 await denied(beto.from('groups').update({ uf: 'CE' }).eq('id', gid).select(), 'integrante muda o local do grupo')
 await denied(ana.from('cards').update({ due_day: 32 }).eq('id', credit.id).select(), 'vencimento dia 32')
+await denied(ana.from('debts').update({ installments: 3, paid_installments: 4 }).eq('id', debt.id).select(), 'mais parcelas pagas que o total')
 await good(beto.from('debts').update({ negotiated: true }).eq('id', debt.id)); console.log('ok   dívida é do grupo: outro integrante edita')
 await good(beto.from('items').update({ deleted_at: new Date().toISOString() }).eq('id', item.id))
 assert.equal((await good(ana.from('photos').select('id'))).length, 0); console.log('ok   excluir o item apaga a foto')
