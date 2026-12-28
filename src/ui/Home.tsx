@@ -1,4 +1,4 @@
-import { ArrowDownLeft, ArrowUpRight, Banknote, ChevronRight, CreditCard, HandCoins } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, Banknote, ChevronRight, CreditCard, HandCoins, type LucideIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { commitments, daysBetween, formatBRL, formatDate, formatMoment, monthLabel, monthOf, sumCents, totalsByUser, usedLimit, type Bill, type Debt, type Expense, type Fixed, type Income, type Part, type Payment, type Settlement } from '../lib/logic.ts'
 import { debtState, fixedPerMonth, futureParts, upcoming, type Due } from '../lib/plan.ts'
@@ -29,7 +29,9 @@ export function Home({ s, user, group, expenses, incomes, parts, bills, billPaym
   const settled = states.filter((x) => x.d.negotiated).reduce((t, x) => t + x.p.paid, 0)
   const future = futureParts(parts, bills, today).reduce((t, p) => t + p.amount_cents, 0)
   const limited = cards.filter((c) => c.limit_cents)
-  const available = limited.reduce((t, c) => t + c.limit_cents! - usedLimit(bills, c.id), 0)
+  const limit = limited.reduce((t, c) => t + c.limit_cents!, 0)
+  const agreed = states.reduce((t, x) => t + x.p.value, 0)
+  const available = limit - limited.reduce((t, c) => t + usedLimit(bills, c.id), 0)
   // inclui exclusões: a data é a mesma em todos os aparelhos
   let updated = ''
   for (const t of ['expenses', 'payments'] as const) for (const r of s.rows[t].values()) if (!updated || Date.parse(r.updated_at) > Date.parse(updated)) updated = r.updated_at
@@ -41,6 +43,10 @@ export function Home({ s, user, group, expenses, incomes, parts, bills, billPaym
         <h2 className="text-[13px] font-semibold text-muted">GASTOS DO MÊS</h2>
         <p key={total} data-testid="total" className="bump money mt-1 origin-left text-[clamp(2.25rem,12vw,3.25rem)] leading-tight font-bold tracking-tight">{s.dataReady ? formatBRL(total) : '…'}</p>
         <p className="text-[15px] text-muted">{monthLabel(month)} · <span data-testid="count">{list.length === 1 ? '1 despesa registrada' : `${list.length} despesas registradas`}</span></p>
+        <dl className="mt-4 grid grid-cols-2 gap-3">
+          <div className="min-w-0"><dt className="text-[15px] text-muted">Entradas</dt><dd className="money text-[17px] font-semibold" data-testid="ind-income">{formatBRL(income)}</dd></div>
+          <div className="min-w-0"><dt className="text-[15px] text-muted">Saldo do período</dt><dd className={`money text-[17px] font-semibold ${balance < 0 ? 'text-danger' : ''}`} data-testid="ind-balance">{formatBRL(balance)}</dd></div>
+        </dl>
         {total > 0 && (
           <div className="mt-5 flex h-2.5 gap-0.5 overflow-hidden rounded-full" aria-hidden>
             {people.map((m) => <span key={m.id} className="transition-[flex-grow] duration-500" style={{ flexGrow: byUser.get(m.id) ?? 0, background: memberColor(s.members, m.id) }} />)}
@@ -59,13 +65,14 @@ export function Home({ s, user, group, expenses, incomes, parts, bills, billPaym
       </section>
 
       <Fold id="indicadores" title="Indicadores do mês">
-        <dl className="card grid grid-cols-1 overflow-hidden">
-          <Heading>Já realizado</Heading>
-          <Line label="Entradas" value={formatBRL(income)} id="ind-income" />
-          <Line label="Gastos" value={formatBRL(total)} id="ind-spent" />
+        {(limit > 0 || agreed > 0) && (
+          <div className="mb-3 grid auto-cols-fr grid-flow-col gap-3">
+            {limit > 0 && <Ring icon={CreditCard} percent={(1 - available / limit) * 100} label="Limite usado" detail={`de ${formatBRL(limit)}`} onClick={onBills} />}
+            {agreed > 0 && <Ring icon={HandCoins} percent={(1 - owed / agreed) * 100} label="Dívida paga" detail={`de ${formatBRL(agreed)}`} onClick={onDebts} />}
+          </div>
+        )}
+        <dl className="card grid grid-cols-1 overflow-hidden pt-2.5">
           {debtOut > 0 && <Line label="Dívidas pagas, fora dos gastos" value={formatBRL(debtOut)} id="ind-debt-out" />}
-          <Line label="Saldo do período" value={formatBRL(balance)} id="ind-balance" danger={balance < 0} />
-          <Heading>Compromissos</Heading>
           <Line label="Gastos fixos por mês" value={formatBRL(fixedPerMonth(fixed))} id="ind-fixed" />
           <Line label="Dívidas em aberto" value={formatBRL(owed)} id="ind-debts" />
           <Line label="Já pago em renegociações" value={formatBRL(settled)} id="ind-settled" good={settled > 0} />
@@ -126,7 +133,24 @@ export function Home({ s, user, group, expenses, incomes, parts, bills, billPaym
   )
 }
 
-const Heading = ({ children }: { children: ReactNode }) => <div className="px-5 pt-3 text-[13px] font-semibold text-muted">{children}</div>
+const Ring = ({ icon: Icon, percent, label, detail, onClick }: { icon: LucideIcon; percent: number; label: string; detail: string; onClick: () => void }) => {
+  // só mostra 100% quando chegou lá, e nunca 0% se já começou
+  const shown = percent > 0 && percent < 1 ? '<1' : String(percent < 100 ? Math.min(99, Math.round(percent)) : Math.round(percent))
+  return (
+    <button className="card min-w-0 flex flex-col items-start p-4 text-left only:flex-row only:items-center only:gap-4 active:opacity-80" onClick={onClick}>
+      <span className="relative grid size-15 shrink-0 place-items-center">
+        <svg viewBox="0 0 60 60" className="absolute inset-0 -rotate-90" fill="none" strokeWidth="7" aria-hidden>
+          <circle cx="30" cy="30" r="26" className="stroke-sunken" />
+          {percent > 0 && <circle cx="30" cy="30" r="26" pathLength="100" strokeLinecap="round" strokeDasharray={`${Math.min(100, percent)} 100`} className={`transition-[stroke-dasharray] duration-500 ${percent > 100 ? 'stroke-danger' : 'stroke-fill'}`} />}
+        </svg>
+        <Icon size={22} strokeWidth={1.9} aria-hidden />
+      </span>
+      <span className="block min-w-0 not-first:mt-2.5"><span className="block text-[15px] text-muted">{label}</span>
+      <span className="block text-2xl leading-tight font-bold tabular-nums">{shown}%</span>
+      <span className="block text-[13px] break-words text-muted">{detail}</span></span>
+    </button>
+  )
+}
 const Line = ({ label, value, id, danger, good }: { label: string; value: string; id?: string; danger?: boolean; good?: boolean }) => (
   <div className={`flex items-baseline justify-between gap-3 px-5 py-1.5 last:pb-3 ${danger ? 'text-danger' : ''}`}><dt className="min-w-0">{label}</dt><dd className={`money font-semibold ${good ? 'text-good' : ''}`} data-testid={id}>{value}</dd></div>
 )

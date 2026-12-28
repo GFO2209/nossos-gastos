@@ -58,7 +58,7 @@ export function Dialog({ title, onClose, children, full }: { title: string; onCl
     ? 'w-full h-[calc(100dvh-env(safe-area-inset-top)-0.75rem)] max-w-none max-h-none mt-auto mb-0 rounded-t-[1.75rem] sm:h-fit sm:max-h-[92dvh] sm:max-w-md sm:m-auto sm:rounded-[1.75rem]'
     : 'w-full max-w-none sm:max-w-md mt-auto mb-0 sm:m-auto rounded-t-[1.75rem] sm:rounded-[1.75rem] max-h-[88dvh]'
   return (
-    <dialog ref={ref} aria-label={title} onClose={onClose} className={`bg-bg overflow-y-auto ${shape}`}
+    <dialog ref={ref} aria-label={title} onClose={onClose} className={`sheet overflow-y-auto ${shape}`}
       onMouseDown={(e) => { if (!full && e.target === e.currentTarget) onClose() }}>
       <div className="px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
         <header className="flex items-center justify-between pt-3 pb-1">

@@ -103,7 +103,7 @@ export function EssentialPage({ s, items, today, onBack, onEdit }: { s: State; i
                   {onEdit && (
                     <button className="icon-btn" aria-pressed={i.in_cart} aria-label={i.in_cart ? `Tirar ${i.name} do carrinho` : `Pôr ${i.name} no carrinho`}
                       onClick={() => updateRow('items', i.id, { in_cart: !i.in_cart })}>
-                      <span className={`grid size-8 place-items-center rounded-full ${i.in_cart ? 'bg-fill text-white' : 'bg-sunken text-accent'}`}>{i.in_cart ? <Check size={19} strokeWidth={2.6} /> : <Plus size={20} strokeWidth={2.3} />}</span>
+                      <span className={`grid size-8 place-items-center rounded-full ${i.in_cart ? 'bg-fill text-on-fill' : 'bg-sunken text-accent'}`}>{i.in_cart ? <Check size={19} strokeWidth={2.6} /> : <Plus size={20} strokeWidth={2.3} />}</span>
                     </button>
                   )}
                 </li>

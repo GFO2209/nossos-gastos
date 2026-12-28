@@ -110,7 +110,7 @@ export function App() {
 
   const toast = (
     <div aria-live="polite" className="pointer-events-none fixed inset-x-0 top-[calc(0.75rem+env(safe-area-inset-top))] z-50 flex justify-center px-4">
-      {s.notice && <p key={s.notice.id} className="toast rounded-full border border-line bg-surface px-5 py-3 text-[15px] font-medium shadow-lg shadow-black/15">{s.notice.text}</p>}
+      {s.notice && <p key={s.notice.id} className="toast glass rounded-3xl px-5 py-3 text-[15px] font-medium">{s.notice.text}</p>}
     </div>
   )
 
@@ -150,23 +150,24 @@ export function App() {
         {tab === 'settings' && <Settings s={s} user={user} group={group} />}
       </div>
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10">
+        <div className="absolute inset-x-0 bottom-0 -z-10 h-28 bg-linear-to-t from-(--fade) to-transparent" aria-hidden />
         {canWrite && (
-          <div className="mx-auto grid max-w-xl gap-2 px-4 pb-3 *:pointer-events-auto">
-            {inCart > 0 && <button className="btn h-13 w-full bg-ink text-bg shadow-lg shadow-black/20" onClick={() => show({ kind: 'cart' })}><ShoppingCart size={20} aria-hidden /> Ver carrinho ({inCart})</button>}
+          <div className="mx-auto grid max-w-xl justify-items-end gap-2 px-4 pb-3 *:pointer-events-auto">
+            {inCart > 0 && <button className="btn glass h-13" onClick={() => show({ kind: 'cart' })}><ShoppingCart size={20} aria-hidden /> Ver carrinho ({inCart})</button>}
             {main ? (
-              <div className="flex gap-2">
-                <button className="btn btn-primary h-13 min-w-0 flex-1 gap-1.5 px-2 text-base whitespace-nowrap shadow-lg shadow-black/20" onClick={main.run}><main.icon size={21} strokeWidth={2.4} aria-hidden /> {main.label}</button>
-                <button className="btn glass h-13 shrink-0 gap-1 px-4 text-base text-accent shadow-lg shadow-black/15" aria-label="Adicionar gasto" onClick={() => show({ kind: 'expense' })}><Plus size={19} strokeWidth={2.4} aria-hidden /> Gasto</button>
+              <div className="flex max-w-full gap-2">
+                <button className="btn btn-primary h-13 min-w-0 gap-1.5 px-4 text-base whitespace-nowrap shadow-lg shadow-black/20" onClick={main.run}><main.icon size={21} strokeWidth={2.4} aria-hidden /> {main.label}</button>
+                <button className="btn glass h-13 shrink-0 gap-1 px-4 text-base" aria-label="Adicionar gasto" onClick={() => show({ kind: 'expense' })}><Plus size={19} strokeWidth={2.4} aria-hidden /> Gasto</button>
               </div>
-            ) : <button className="btn btn-primary h-14 w-full shadow-lg shadow-black/20" onClick={() => show({ kind: 'expense' })}><Plus size={22} strokeWidth={2.4} aria-hidden /> Adicionar gasto</button>}
+            ) : <button className="btn btn-primary h-13 shadow-lg shadow-black/20" onClick={() => show({ kind: 'expense' })}><Plus size={22} strokeWidth={2.4} aria-hidden /> Adicionar gasto</button>}
           </div>
         )}
-        <nav aria-label="Principal" className="glass pointer-events-auto border-t border-line px-1 pb-[env(safe-area-inset-bottom)]">
-          <div className="mx-auto flex max-w-xl justify-between">
+        <nav aria-label="Principal" className="glass pointer-events-auto mx-2 mb-[max(0.5rem,calc(env(safe-area-inset-bottom)-0.5rem))] rounded-[2rem] p-1 sm:mx-auto sm:max-w-xl">
+          <div className="flex justify-between">
             {TABS.map(({ id, label, icon: Icon }) => (
               <button key={id} onClick={() => go(id)} aria-current={tab === id ? 'page' : undefined}
-                className={`flex h-[3.6rem] flex-auto flex-col items-center justify-center gap-1 text-[10.5px] font-medium tracking-tight ${tab === id ? 'text-accent' : 'text-muted'}`}>
-                <Icon size={24} strokeWidth={tab === id ? 2.1 : 1.6} aria-hidden />{label}
+                className={`flex h-[3.4rem] flex-auto flex-col items-center justify-center gap-1 rounded-[1.75rem] text-[10px] font-medium tracking-tight transition-colors ${tab === id ? 'bg-sunken text-ink' : 'text-muted'}`}>
+                <Icon size={23} strokeWidth={tab === id ? 2.1 : 1.6} aria-hidden />{label}
               </button>
             ))}
           </div>

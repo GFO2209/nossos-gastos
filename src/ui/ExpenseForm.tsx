@@ -18,7 +18,7 @@ function Chips<T extends { id: string; name: string }>({ label, options, value, 
       <div className={wrap ? 'flex flex-wrap gap-2' : '-mx-5 flex gap-2 overflow-x-auto px-5 py-0.5 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0'}>
         {options.map((o) => (
           <button key={o.id} type="button" aria-pressed={value === o.id} onClick={() => onChange(value === o.id ? null : o.id)}
-            className={`flex h-11 max-w-full shrink-0 items-center gap-2 rounded-full px-4 text-[15px] font-medium ${value === o.id ? 'bg-fill text-white' : 'bg-surface'}`}>
+            className={`flex h-11 max-w-full shrink-0 items-center gap-2 rounded-full px-4 text-[15px] font-medium ${value === o.id ? 'bg-fill text-on-fill' : 'bg-surface'}`}>
             {icon(o)}<span className="truncate">{o.name}</span>
           </button>
         ))}

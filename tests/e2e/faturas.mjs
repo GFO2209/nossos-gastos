@@ -135,7 +135,7 @@ try {
   await b.waitForTimeout(700)
   const half = await bar.evaluate((e) => e.firstElementChild.getBoundingClientRect().width / e.getBoundingClientRect().width)
   assert.ok(Math.abs(half - 0.5) < 0.01); await bar.scrollIntoViewIfNeeded(); await b.waitForTimeout(3600); await b.evaluate(() => scrollTo(0, 330)); await shot(b, 'f22-limite')
-  await add(b, '300000', 'Cama', { cat: 'Roxinho' }); await b.getByText('110%').waitFor(); await b.waitForTimeout(700)
+  await add(b, '300000', 'Cama', { cat: 'Roxinho' }); await b.getByRole('list', { name: 'Limite dos cartões' }).getByText('110%').waitFor(); await b.waitForTimeout(700)
   assert.equal(await bar.evaluate((e) => e.firstElementChild.getBoundingClientRect().width === e.getBoundingClientRect().width), true)
   await tab(b, 'Configurações'); await b.getByRole('switch', { name: /^Valores do limite/ }).scrollIntoViewIfNeeded(); await shot(b, 'f23-opcao'); await b.getByRole('switch', { name: /^Valores do limite/ }).click()
   await tab(b, 'Gastos'); await bar.waitFor(); assert.equal(await b.getByText(/ de R\$.5\.000,00$/).count(), 0)

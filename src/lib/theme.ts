@@ -10,7 +10,7 @@ function apply() {
   const t = getTheme()
   const dark = t === 'dark' || (t === 'system' && media.matches)
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#000000' : '#f2f2f7')
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#2150bf' : '#c1d6ff')
 }
 media.addEventListener('change', apply)
 apply()

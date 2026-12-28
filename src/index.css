@@ -3,44 +3,60 @@
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
-/* Cores de sistema do iOS; cinzas e vermelhos na variante de maior contraste */
+/* Vidro sobre papel de parede. As cores de texto foram medidas sobre os pontos mais claros (e mais escuros) do fundo. */
 :root {
   color-scheme: light;
-  --bg: #f2f2f7;
-  --surface: #ffffff;
-  --sunken: #e5e5ea;
-  --ink: #000000;
-  --muted: #66666b;
-  --line: rgb(60 60 67 / 0.18);
-  --accent: #0068d6;
-  --fill: #0071e3;
-  --danger: #d70015;
-  --good: #1f7a34;
-  --soon: #b26a00;
-  --bar: rgb(249 249 251 / 0.78);
+  --bg: #e6eafd;
+  --wall: radial-gradient(circle at 12% 6%, #a5c6ff, transparent 44%), radial-gradient(circle at 96% 28%, #e3bcff, transparent 46%), radial-gradient(circle at 4% 68%, #a3e8e1, transparent 46%), radial-gradient(circle at 92% 94%, #ffc3cd, transparent 46%);
+  --surface: rgb(255 255 255 / 0.56);
+  --sunken: rgb(44 50 130 / 0.11);
+  --edge: rgb(255 255 255 / 0.85);
+  --shine: rgb(255 255 255 / 0.95);
+  --shade: rgb(40 40 110 / 0.1);
+  --sheet: rgb(238 241 255 / 0.88);
+  --ink: #11133a;
+  --muted: #3c4067;
+  --line: rgb(44 50 130 / 0.16);
+  --accent: #2a39bd;
+  --fill: #3644d8;
+  --on-fill: #ffffff;
+  --danger: #ac0019;
+  --good: #0d5f2d;
+  --soon: #744200;
+  --bar: rgb(246 248 255 / 0.84);
+  --fade: rgb(230 234 253 / 0.9);
   --thumb: #ffffff;
-  --warn-bg: #fff1d6;
+  --on-thumb: #11133a;
+  --warn-bg: #fff0cf;
   --warn-ink: #6b4000;
-  --m0: #0071e3; --m1: #f08a00; --m2: #28a745; --m3: #e0356b; --m4: #8e5bd8; --m5: #1899a8;
+  --m0: #2160d8; --m1: #c56a00; --m2: #1b8a42; --m3: #cc2a63; --m4: #7d3fd0; --m5: #0d7f90;
 }
 [data-theme='dark'] {
   color-scheme: dark;
-  --bg: #000000;
-  --surface: #1c1c1e;
-  --sunken: #2c2c2e;
+  --bg: #12173f;
+  --wall: radial-gradient(circle at 12% 6%, #1f56cd, transparent 44%), radial-gradient(circle at 96% 28%, #9330cc, transparent 46%), radial-gradient(circle at 4% 68%, #04807c, transparent 46%), radial-gradient(circle at 92% 94%, #c03a5e, transparent 46%);
+  --surface: rgb(16 18 66 / 0.26);
+  --sunken: rgb(255 255 255 / 0.15);
+  --edge: rgb(255 255 255 / 0.26);
+  --shine: rgb(255 255 255 / 0.42);
+  --shade: rgb(4 6 34 / 0.24);
+  --sheet: rgb(27 31 88 / 0.88);
   --ink: #ffffff;
-  --muted: #a1a1a8;
-  --line: rgb(84 84 88 / 0.6);
-  --accent: #4ba3ff;
-  --fill: #0a74e6;
-  --danger: #ff6961;
-  --good: #30d158;
-  --soon: #ffc53d;
-  --bar: rgb(22 22 24 / 0.78);
-  --thumb: #636366;
-  --warn-bg: #3a2a08;
-  --warn-ink: #ffd68a;
-  --m0: #4ba3ff; --m1: #ff9f0a; --m2: #30d158; --m3: #ff6482; --m4: #bf8cff; --m5: #5ac8d8;
+  --muted: #e4e8ff;
+  --line: rgb(255 255 255 / 0.2);
+  --accent: #e4ebff;
+  --fill: #ffffff;
+  --on-fill: #1c2168;
+  --danger: #ffc2c2;
+  --good: #9bf7ba;
+  --soon: #ffe08f;
+  --bar: rgb(22 24 78 / 0.8);
+  --fade: rgb(12 14 50 / 0.8);
+  --thumb: #ffffff;
+  --on-thumb: #1c2168;
+  --warn-bg: #4a3510;
+  --warn-ink: #ffe3ad;
+  --m0: #8cc0ff; --m1: #ffc561; --m2: #86f2ae; --m3: #ffa3c4; --m4: #dcbcff; --m5: #90edf7;
 }
 
 @theme inline {
@@ -53,6 +69,7 @@
   --color-line: var(--line);
   --color-accent: var(--accent);
   --color-fill: var(--fill);
+  --color-on-fill: var(--on-fill);
   --color-danger: var(--danger);
   --color-good: var(--good);
   --color-soon: var(--soon);
@@ -62,8 +79,11 @@
 
 @layer base {
   html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+  /* camada própria e parada: rolar a página não redesenha o fundo */
+  body::before { content: ''; position: fixed; inset: 0; height: 100lvh; z-index: -1; background: var(--wall), var(--bg); }
+  option { background: var(--bg); color: var(--ink); }
   body {
-    @apply font-sans text-ink bg-bg antialiased;
+    @apply font-sans text-ink antialiased;
     font-size: 17px;
     letter-spacing: -0.012em;
     min-height: 100dvh;
@@ -74,37 +94,40 @@
   button:disabled { cursor: default; opacity: 0.45; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   dialog { color: inherit; }
-  dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+  dialog::backdrop { background: rgb(6 8 36 / 0.45); }
 }
 
 @layer components {
   .large-title { @apply text-[2.125rem] leading-tight font-bold tracking-tight; }
   /* 16px no mínimo: abaixo disso o iPhone dá zoom ao focar o campo */
   .field {
-    @apply w-full min-w-0 rounded-xl bg-surface px-4 h-12 text-[17px] text-ink placeholder:text-muted/75;
+    @apply w-full min-w-0 rounded-xl bg-surface px-4 h-12 text-[17px] text-ink placeholder:text-muted/90;
     appearance: none;
+    box-shadow: inset 0 0 0 1px var(--line);
   }
   .field:focus-visible { outline-offset: 0; }
   .btn { @apply inline-flex items-center justify-center gap-2 rounded-full px-5 h-12 font-semibold transition-[transform,opacity] active:scale-[0.97] active:opacity-80; }
-  .btn-primary { @apply bg-fill text-white; }
+  .btn-primary { @apply bg-fill text-on-fill; }
   .btn-soft { @apply bg-sunken text-accent; }
   .btn-danger { @apply text-white; background: #d70015; }
   .icon-btn { @apply grid size-11 shrink-0 place-items-center rounded-full; }
-  .card { @apply rounded-[1.25rem] bg-surface; }
-  /* resumo principal: o azul do aplicativo, bem leve, sobre a superfície */
-  .hero { @apply rounded-[1.5rem] bg-surface; background-image: linear-gradient(150deg, color-mix(in srgb, var(--fill) 26%, transparent), transparent 62%); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fill) 22%, transparent); }
+  .card, .hero { @apply rounded-[1.6rem] bg-surface; background-image: linear-gradient(150deg, rgb(255 255 255 / 0.09), transparent 55%); box-shadow: inset 0 0 0 1px var(--edge), inset 0 1.5px 1px -0.5px var(--shine), 0 10px 28px -8px var(--shade); }
+  dialog .card { @apply rounded-[1.25rem]; }
+  .hero { background-image: linear-gradient(150deg, var(--sunken), transparent 70%); }
   .fold > summary { @apply flex min-h-11 list-none items-center gap-2 pl-4 pr-3 text-xl font-bold tracking-tight; }
   .fold > summary::-webkit-details-marker { display: none; }
   .fold[open] > summary .fold-mark { transform: rotate(90deg); }
   .money { font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .glass { background: var(--bar); -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px); }
+  .glass { background: var(--bar); -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px); box-shadow: inset 0 0 0 1px var(--edge), inset 0 1.5px 1px -0.5px var(--shine), 0 10px 30px -6px rgb(4 6 34 / 0.35); }
+  /* folha dos formulários: quase opaca, para ler bem por cima de qualquer tela */
+  .sheet { background: var(--sheet); -webkit-backdrop-filter: saturate(160%) blur(30px); backdrop-filter: saturate(160%) blur(30px); box-shadow: inset 0 1.5px 1px -0.5px var(--shine), inset 0 0 0 1px var(--edge); }
   .switch { @apply relative h-[1.95rem] w-[3.2rem] shrink-0 cursor-pointer rounded-full bg-sunken transition-colors; appearance: none; }
   .switch::after { content: ''; @apply absolute top-0.5 left-0.5 size-[1.7rem] rounded-full bg-white transition-transform; box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); }
-  .switch:checked { background: var(--good); }
+  .switch:checked { background: #1f9d4a; }
   .switch:checked::after { transform: translateX(1.25rem); }
-  .segmented { @apply grid gap-0.5 rounded-[0.7rem] bg-sunken p-0.5; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
-  .segmented > button { @apply h-10 truncate rounded-[0.6rem] px-2 text-[15px] font-medium; }
-  .segmented > [aria-checked='true'] { background: var(--thumb); @apply font-semibold; box-shadow: 0 1px 4px rgb(0 0 0 / 0.16); }
+  .segmented { @apply grid gap-0.5 rounded-full bg-sunken p-1; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .segmented > button { @apply h-10 truncate rounded-full px-2 text-[15px] font-medium; }
+  .segmented > [aria-checked='true'] { background: var(--thumb); color: var(--on-thumb); @apply font-semibold; box-shadow: 0 1px 4px rgb(0 0 0 / 0.16); }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -122,4 +145,4 @@
 @media (min-width: 40rem) and (prefers-reduced-motion: no-preference) {
   @keyframes sheet { from { opacity: 0; transform: scale(0.96); } }
 }
-@media (prefers-reduced-transparency: reduce) { .glass { background: var(--surface); } }
+@media (prefers-reduced-transparency: reduce) { .glass, .sheet { background: var(--bg); } }

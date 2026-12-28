@@ -29,8 +29,8 @@ export default defineConfig({
         scope: './',
         display: 'standalone',
         orientation: 'any',
-        background_color: '#000000',
-        theme_color: '#000000',
+        background_color: '#12173f',
+        theme_color: '#2150bf',
         categories: ['finance'],
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },

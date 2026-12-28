@@ -206,7 +206,7 @@ function CategoryDialog({ group, category, onClose }: { group: Group; category?:
       <div className="mb-4 grid grid-cols-6 gap-2" role="radiogroup" aria-label="Ícone">
         {Object.entries(ICONS).map(([k, { label }]) => (
           <button key={k} type="button" role="radio" aria-checked={icon === k} aria-label={label} onClick={() => setIcon(k)}
-            className={`grid h-12 place-items-center rounded-xl ${icon === k ? 'bg-fill text-white' : 'bg-sunken'}`}><CategoryIcon name={k} /></button>
+            className={`grid h-12 place-items-center rounded-xl ${icon === k ? 'bg-fill text-on-fill' : 'bg-sunken'}`}><CategoryIcon name={k} /></button>
         ))}
       </div>
       <NameForm label="Nome" initial={category?.name} placeholder="Ex.: Animais" action="Salvar"

@@ -34,6 +34,7 @@ Depois, no painel do Supabase, em Authentication > URL Configuration, coloque o 
 - **Gastos fixos:** `fixed_expenses` é a regra e `fixed_occurrences` os vencimentos, criados pelo banco com cerca de um mês de antecedência, um por data.
 - **Próximos 2 dias e indicadores:** `src/lib/plan.ts` junta faturas, dívidas, gastos fixos e assinaturas. O que é pago no cartão de crédito não soma, porque sai na fatura.
 - **Importação de fatura:** `src/lib/read-file.ts` (PDF, imagem, CSV e XLSX) e `src/lib/statement.ts` (interpretação) rodam no aparelho; o arquivo não é enviado. O que não foi lido fica marcado. A gravação é uma chamada só, `import_invoice`, desfeita por `undo_import`; `import_key` impede repetir lançamentos.
+- **Aparência:** vidro sobre papel de parede. Cores e materiais ficam todos em `src/index.css` (`.card`, `.glass`, `.sheet`). `CONTRAST=1` nos testes de tela mede o texto contra o fundo real; `TEMA=light` testa o tema claro.
 - **Fotos** são reduzidas no aparelho para 480 px, guardadas na tabela `photos` (com o mesmo RLS) e baixadas uma única vez por aparelho.
 - **Exclusão:** a linha é marcada como excluída, para que os aparelhos que estavam sem internet também fiquem sabendo.
 - **Saída do grupo:** os gastos de quem saiu continuam nos totais.

@@ -13,6 +13,7 @@ export const errors = []
 
 export async function device(name, opts = devices['Pixel 7']) {
   const ctx = await browser.newContext({ ...opts, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo', permissions: ['clipboard-read', 'clipboard-write'] })
+  if (process.env.TEMA) await ctx.addInitScript((t) => { if (!localStorage.getItem('tema')) localStorage.setItem('tema', t) }, process.env.TEMA)
   const p = await ctx.newPage()
   p.on('pageerror', (e) => errors.push(`${name}: ${e.message}`))
   p.setDefaultTimeout(6_000 * Number(process.env.SLOW ?? 1))
@@ -22,6 +23,7 @@ export const shot = async (p, n) => {
   await p.waitForTimeout(350)
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && innerWidth <= screen.width), `${n}: conteúdo mais largo que a tela`)
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/${n}.png` })
+  if (process.env.CONTRAST) await contrast(p, n)
 }
 export const signup = async (p, nome) => {
   if (await p.getByRole('button', { name: 'Criar uma conta' }).isVisible()) await p.getByRole('button', { name: 'Criar uma conta' }).click()
@@ -75,3 +77,40 @@ export async function couple() {
 }
 export const close = (p, title) => p.getByRole('dialog', { name: title }).getByRole('button', { name: 'Fechar' }).click()
 export const ok = (t) => console.log('ok  ', t)
+
+/** Com CONTRAST=1, cada foto também mede o texto visível contra os pontos do fundo real (vidro sobre degradê). */
+let lab
+export async function contrast(p, name) {
+  const texts = await p.evaluate(() => {
+    const out = [], root = [...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    while (walk.nextNode()) {
+      const n = walk.currentNode, e = n.parentElement
+      if (!n.data.trim() || e.closest(':disabled, option')) continue
+      const r = document.createRange(); r.selectNodeContents(n); const b = r.getClientRects()[0]
+      if (!b || b.width < 4 || b.top < 0 || b.bottom > innerHeight || b.left < 0 || b.right > innerWidth) continue
+      const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)
+      if (!hit || !(e.contains(hit) || hit.contains(e)) || hit === document.body) if (hit !== e && !hit?.contains(e)) continue
+      const c = getComputedStyle(e)
+      out.push({ text: n.data.trim().slice(0, 30), x: b.left, y: b.top, w: b.width, h: b.height, color: c.color, big: parseFloat(c.fontSize) >= 24 || (parseFloat(c.fontSize) >= 18.6 && +c.fontWeight >= 700) })
+    }
+    return out
+  })
+  const style = await p.addStyleTag({ content: '*{color:transparent!important;-webkit-text-fill-color:transparent!important;transition:none!important}svg{opacity:0!important}' })
+  const png = await p.screenshot({ scale: 'css' }); await style.evaluate((e) => e.remove())
+  lab ??= await (await browser.newContext()).newPage()
+  const low = await lab.evaluate(async ({ src, texts }) => {
+    const img = new Image(); img.src = src; await img.decode()
+    const c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }).getContext('2d'); c.drawImage(img, 0, 0)
+    const one = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d')
+    const lum = ([r, g, b]) => [r, g, b].map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0)
+    return texts.map((t) => {
+      one.clearRect(0, 0, 1, 1); one.fillStyle = t.color; one.fillRect(0, 0, 1, 1); const ink = lum(one.getImageData(0, 0, 1, 1).data)
+      const d = c.getImageData(t.x, t.y, Math.max(1, t.w), Math.max(1, t.h)).data, all = []
+      for (let i = 0; i < d.length; i += 4 * 7) { const bg = lum(d.subarray(i, i + 3)); all.push((Math.max(ink, bg) + 0.05) / (Math.min(ink, bg) + 0.05)) }
+      all.sort((x, y) => x - y)
+      return { text: t.text, ratio: all[Math.floor(all.length * 0.05)], need: t.big ? 3 : 4.5 }
+    }).filter((t) => t.ratio < t.need)
+  }, { src: `data:image/png;base64,${png.toString('base64')}`, texts })
+  for (const t of low) { console.log(`CONTRASTE ${name}: "${t.text}" ${t.ratio.toFixed(2)} (mínimo ${t.need})`) }
+}

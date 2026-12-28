@@ -108,7 +108,7 @@ try {
   await tab(a, 'Entrada'); await main(a, 'Adicionar entrada'); await a.keyboard.type('1000000'); await a.getByLabel('Descrição').fill('Salário'); await main(a, 'Salvar entrada')
   await is(b, 'ind-income', 'R$ 10.000,00'); await is(b, 'ind-balance', 'R$ 1.210,10'); await is(b, 'ind-settled', 'R$ 7.000,00'); await is(b, 'ind-debts', 'R$ 0,00')
   await b.evaluate(() => scrollTo(0, 0)); await shot(b, 'p13-inicio'); await b.evaluate(() => scrollTo(0, 420)); await shot(b, 'p14-inicio2')
-  await b.getByTestId('sec-indicadores').locator('summary').click(); await b.getByTestId('ind-income').waitFor({ state: 'hidden' }); await pause(b, 200); await b.reload(); await is(b, 'next-total', 'R$ 0,00'); assert.equal(await b.getByTestId('ind-income').isVisible(), false)
+  await b.getByTestId('sec-indicadores').locator('summary').click(); await b.getByTestId('ind-fixed').waitFor({ state: 'hidden' }); await pause(b, 200); await b.reload(); await is(b, 'next-total', 'R$ 0,00'); assert.equal(await b.getByTestId('ind-fixed').isVisible(), false)
   ok('indicadores do mês e seções que lembram se foram recolhidas')
 
   const tiny = await device('320px', { viewport: { width: 320, height: 600 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, storageState: await a.context().storageState() })

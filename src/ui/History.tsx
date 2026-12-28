@@ -26,7 +26,7 @@ export function History({ s, user, expenses, today, onEdit }: {
 
   const groups = byMonth(found, (e) => e.spent_on)
   let left = limit
-  const select = (active: boolean) => `h-11 min-w-0 rounded-xl px-3 text-base ${active ? 'bg-fill text-white' : 'bg-surface text-ink'}`
+  const select = (active: boolean) => `h-11 min-w-0 rounded-xl px-3 text-base ${active ? 'bg-fill text-on-fill' : 'bg-surface text-ink'}`
   const used = new Set(expenses.map((e) => e.category_id))
   const authors = new Set(expenses.map((e) => e.user_id))
 
