@@ -5,13 +5,13 @@ import { digitsToCents, formatAmount } from '../lib/logic.ts'
 import { addPhoto } from '../lib/store.ts'
 import { ErrorText } from './common.tsx'
 
-export function AmountField({ cents, onChange, error, inputRef, onEnter }: {
-  cents: number; onChange: (cents: number) => void; error?: string; inputRef?: Ref<HTMLInputElement>; onEnter?: () => void
+export function AmountField({ label = 'Valor', cents, onChange, error, inputRef, onEnter }: {
+  label?: string;   cents: number; onChange: (cents: number) => void; error?: string; inputRef?: Ref<HTMLInputElement>; onEnter?: () => void
 }) {
   const id = useId()
   return (
     <div className="text-center">
-      <label htmlFor={id} className="text-[15px] text-muted">Valor</label>
+      <label htmlFor={id} className="text-[15px] text-muted">{label}</label>
       <div className="relative mx-auto flex max-w-full items-baseline justify-center gap-1.5">
         <span className="text-2xl font-medium text-muted" aria-hidden>R$</span>
         <input id={id} ref={inputRef} data-autofocus inputMode="numeric" enterKeyHint="next" autoComplete="off"

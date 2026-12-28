@@ -1,11 +1,15 @@
 // Aba Cartões: faturas e cadastro dos cartões. As datas vêm prontas do banco.
-import { ChevronRight, History as HistoryIcon, MapPin, Pencil, RefreshCw, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { ChevronRight, FileUp, History as HistoryIcon, MapPin, Pencil, RefreshCw, Trash2 } from 'lucide-react'
+import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { commitments, daysBetween, formatBRL, formatDate, formatMoment, monthLabel, monthOf, sumCents, usedLimit, type Bill, type Expense, type InvoiceStatus, type Part, type Payment } from '../lib/logic.ts'
-import { addRow, archiveCard, cardHistory, notify, previewInvoices, rebuildCard, removeRow, saveCard, type Card, type CardChange, type CardSettings, type Group, type Plan, type State, type User } from '../lib/store.ts'
+import { archiveCard, cardHistory, notify, previewInvoices, rebuildCard, removeRow, saveCard, type Card, type CardChange, type CardSettings, type Group, type Plan, type State, type User } from '../lib/store.ts'
 import { Confirm, Dialog, Empty, ErrorText, ExpenseRow, memberName, Page, useAction } from './common.tsx'
-import { AmountField, Labeled, MoneyInput, Segmented } from './fields.tsx'
+import { Labeled, MoneyInput, Segmented } from './fields.tsx'
+import { billPaymentLabel, type PayTarget } from './Pay.tsx'
 import { PlaceDialog } from './Place.tsx'
+
+const ImportDialog = lazy(() => import('./Import.tsx').then((m) => ({ default: m.ImportDialog })))
+const ImportLog = lazy(() => import('./Import.tsx').then((m) => ({ default: m.ImportLog })))
 
 export type CardsView = 'invoices' | 'cards'
 const STATUS: Record<InvoiceStatus, { label: string; cls: string }> = {
@@ -22,27 +26,34 @@ const inkOn = (hex: string) => {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.2 ? '#000000' : '#ffffff'
 }
 
-export function CardsPage({ s, user, group, view, onView, bills, parts, expenses, payments, today, onCard, onEdit }: {
-  s: State; user: User; group: Group; view: CardsView; onView: (v: CardsView) => void; bills: Bill[]; parts: Part[]; expenses: Expense[]; payments: Payment[]; today: string
-  onCard?: (c: Card) => void; onEdit?: (e: Expense) => void
+export function CardsPage({ s, group, view, onView, bills, parts, expenses, payments, today, onCard, onBill }: {
+  s: State; group: Group; view: CardsView; onView: (v: CardsView) => void; bills: Bill[]; parts: Part[]; expenses: Expense[]; payments: Payment[]; today: string
+  onCard?: (c: Card) => void; onBill: (id: string) => void
 }) {
-  const [openId, setOpenId] = useState<string | null>(null)
+  const [importing, setImporting] = useState(false)
   const [place, setPlace] = useState(false)
   const cards = s.cards.filter((c) => c.kind === 'credit')
   const active = cards.filter((c) => !c.archived)
-  const bill = bills.find((b) => b.id === openId)
-  const props = { s, cards, active, bills, expenses, today, onOpen: setOpenId, onCard }
+  const canWrite = group.role !== 'viewer'
+  const imports = [...s.rows.invoice_imports.values()].filter((i) => !i.deleted_at).sort((a, b) => b.created_at.localeCompare(a.created_at))
+  const props = { s, cards, active, bills, expenses, today, onOpen: onBill, onCard }
   return (
     <Page title={view === 'invoices' ? 'Faturas' : 'Cartões'}>
       <Segmented<CardsView> label="Mostrar" value={view} options={[['invoices', 'Faturas'], ['cards', 'Cartões']]} onChange={onView} />
+      {canWrite && active.some((c) => c.due_day) && <button className="btn btn-soft mt-3 h-13 w-full" onClick={() => setImporting(true)}><FileUp size={19} aria-hidden /> Importar fatura</button>}
       {active.filter((c) => !c.due_day).map((c) => (
         <Notice key={c.id} onClick={onCard && (() => onCard(c))}><strong className="font-semibold">{c.name}:</strong> informe o vencimento e o fechamento para montar as faturas.</Notice>
       ))}
       {!group.uf && active.some((c) => c.due_day) && <Notice onClick={() => setPlace(true)}><MapPin size={18} className="mr-1 inline" aria-hidden /> Informe estado e cidade para considerar os feriados locais.</Notice>}
       {!cards.length && s.dataReady ? <div className="mt-4"><Empty>Cadastre um cartão com o dia do vencimento. Depois é só lançar os gastos: cada compra vai sozinha para a fatura certa.</Empty></div>
         : view === 'invoices' ? <Invoices {...props} /> : <CardList {...props} />}
-      {bill && <BillDialog s={s} user={user} bill={bill} card={cards.find((c) => c.id === bill.card_id)} parts={parts.filter((p) => p.invoice_id === bill.id)}
-        payments={payments.filter((p) => p.invoice_id === bill.id)} today={today} canWrite={group.role !== 'viewer'} onEdit={onEdit} onClose={() => setOpenId(null)} />}
+      {view === 'invoices' && imports.length > 0 && (
+        <details className="fold mt-6" data-testid="imports">
+          <summary><span className="flex-1">Importações</span><ChevronRight size={20} className="fold-mark text-muted transition-transform" aria-hidden /></summary>
+          <Suspense><ImportLog s={s} imports={imports} bills={bills} canWrite={canWrite} /></Suspense>
+        </details>
+      )}
+      {importing && <Suspense><ImportDialog s={s} group={group} bills={bills} parts={parts} expenses={expenses} payments={payments} today={today} onClose={() => setImporting(false)} /></Suspense>}
       {place && <PlaceDialog s={s} group={group} onClose={() => setPlace(false)} />}
     </Page>
   )
@@ -135,10 +146,10 @@ const Info = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="flex justify-between gap-4 border-b border-line px-4 py-2.5 last:border-0"><dt className="text-muted">{label}</dt><dd className="text-right tabular-nums">{children}</dd></div>
 )
 
-function BillDialog({ s, user, bill: b, card, parts, payments, today, canWrite, onEdit, onClose }: {
+export function BillDialog({ s, user, bill: b, card, parts, payments, today, canWrite, onEdit, onPay, onClose }: {
+  onPay: (t: PayTarget) => void;
   s: State; user: User; bill: Bill; card?: Card; parts: Part[]; payments: Payment[]; today: string; canWrite: boolean; onEdit?: (e: Expense) => void; onClose: () => void
 }) {
-  const [paying, setPaying] = useState(false)
   const [removing, setRemoving] = useState<Payment | null>(null)
   const adjusted = b.due_on !== b.due_original
   return (
@@ -154,7 +165,7 @@ function BillDialog({ s, user, bill: b, card, parts, payments, today, canWrite, 
         {b.paid > 0 && <Info label="Pago"><span data-testid="bill-paid">{formatBRL(b.paid)}</span></Info>}
         {b.paid > 0 && b.rest > 0 && <Info label="Falta pagar"><strong className="font-semibold" data-testid="bill-rest">{formatBRL(b.rest)}</strong></Info>}
       </dl>
-      {canWrite && b.rest > 0 && <button className="btn btn-primary mt-4 h-14 w-full" onClick={() => setPaying(true)}>Registrar pagamento</button>}
+      {canWrite && b.rest > 0 && <button className="btn btn-primary mt-4 h-14 w-full" onClick={() => onPay({ source: 'bill', id: b.id, due: b.due_on, name: `Fatura ${card?.name ?? ''}`, category: 'Fatura de cartão', expected: b.rest, rest: b.rest })}>Registrar pagamento</button>}
 
       {payments.length > 0 && (
         <section className="mt-6">
@@ -162,7 +173,7 @@ function BillDialog({ s, user, bill: b, card, parts, payments, today, canWrite, 
           <ul className="card overflow-hidden" aria-label="Pagamentos">
             {payments.map((p) => (
               <li key={p.id} className="flex min-h-14 items-center gap-3 border-b border-line pl-4 last:border-0">
-                <span className="min-w-0 flex-1 py-2"><span className="money block font-medium">{formatBRL(p.amount_cents)}</span><span className="text-[15px] text-muted">{p.pending ? 'Aguardando envio' : `${formatDate(p.paid_on)} · ${memberName(s.members, p.user_id)}`}</span></span>
+                <span className="min-w-0 flex-1 py-2"><span className="money block font-medium">{formatBRL(p.amount_cents)}</span><span className="text-[15px] text-muted">{p.pending ? 'Aguardando envio' : [billPaymentLabel(p), formatDate(p.paid_on), memberName(s.members, p.payer_id ?? p.user_id), s.cards.find((c) => c.id === p.card_id)?.name].filter(Boolean).join(' · ')}{p.note && <span className="block break-words">{p.note}</span>}</span></span>
                 {canWrite && <button className="icon-btn mr-1 text-danger" aria-label={`Excluir pagamento de ${formatBRL(p.amount_cents)}`} onClick={() => setRemoving(p)}><Trash2 size={18} /></button>}
               </li>
             ))}
@@ -174,40 +185,8 @@ function BillDialog({ s, user, bill: b, card, parts, payments, today, canWrite, 
         {parts.length ? <ul className="card overflow-hidden" aria-label="Despesas da fatura">{parts.map((p) => <ExpenseRow key={p.expense.id} expense={p.expense} part={p} s={s} meId={user.id} onEdit={onEdit} />)}</ul>
           : <Empty>Nenhuma compra nesta fatura.</Empty>}
       </section>
-      {paying && <PayDialog bill={b} today={today} onClose={() => setPaying(false)} />}
       {removing && <Confirm title="Excluir este pagamento?" action="Excluir" onClose={() => setRemoving(null)} text={`${formatBRL(removing.amount_cents)}, ${formatDate(removing.paid_on)}. O valor volta a contar como falta pagar.`}
         onConfirm={async () => { await removeRow('invoice_payments', removing.id); notify('Pagamento excluído') }} />}
-    </Dialog>
-  )
-}
-
-function PayDialog({ bill, today, onClose }: { bill: Bill; today: string; onClose: () => void }) {
-  const [cents, setCents] = useState(bill.rest)
-  const [date, setDate] = useState(today)
-  const [errors, setErrors] = useState<{ amount?: string; date?: string; save?: string }>({})
-  const saving = useRef(false)
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    const found = { amount: cents < 1 ? 'Digite o valor pago.' : undefined, date: !date || date > today || date < '2000-01-01' ? 'Escolha uma data até hoje.' : undefined }
-    setErrors(found)
-    if (found.amount || found.date || saving.current) return
-    saving.current = true
-    try {
-      await addRow('invoice_payments', { invoice_id: bill.id, amount_cents: cents, paid_on: date })
-      notify(cents < bill.rest ? 'Pagamento parcial registrado' : 'Fatura paga')
-      onClose()
-    } catch { saving.current = false; setErrors({ save: 'Não foi possível salvar neste aparelho. Tente de novo.' }) }
-  }
-  return (
-    <Dialog title="Registrar pagamento" onClose={onClose}>
-      <form onSubmit={submit} noValidate className="grid grid-cols-1 gap-4 pt-2">
-        <AmountField cents={cents} onChange={setCents} error={errors.amount} />
-        <p role="status" className="text-center text-[15px] text-muted">{cents > 0 && (cents < bill.rest ? `Pagamento parcial: ficam faltando ${formatBRL(bill.rest - cents)}.` : cents > bill.rest ? `${formatBRL(cents - bill.rest)} a mais que o valor da fatura.` : 'Quita a fatura.')}</p>
-        <Labeled label="Data do pagamento" error={errors.date}><input type="date" className="field" value={date} min="2000-01-01" max={today} onChange={(e) => setDate(e.target.value)} /></Labeled>
-        <p className="px-1 text-[15px] text-muted">Não conta como um novo gasto: as compras já foram lançadas.</p>
-        <ErrorText>{errors.save}</ErrorText>
-        <button className="btn btn-primary h-14">Salvar pagamento</button>
-      </form>
     </Dialog>
   )
 }

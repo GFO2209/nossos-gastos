@@ -120,6 +120,7 @@ export function ExpenseForm({ expense, categories, cards, bills, today, onClose 
           </Labeled>
           {closedMonth && <p className="pt-1.5 pl-1 text-[15px] text-muted">Entra no total de {monthLabel(month)}, um mês já fechado.</p>}
         </div>
+        {expense?.import_id && <p className="px-1 text-[15px] text-muted">Veio da importação de uma fatura.</p>}
         <ErrorText>{errors.save}</ErrorText>
         <button className="btn btn-primary h-14">{expense ? 'Salvar alterações' : 'Salvar despesa'}</button>
         {expense && <button type="button" className="btn -mt-2 text-danger" onClick={() => setDeleting(true)}><Trash2 size={18} aria-hidden /> Excluir gasto</button>}

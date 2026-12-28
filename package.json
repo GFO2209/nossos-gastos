@@ -1,7 +1,7 @@
 {
   "name": "nossos-gastos",
   "private": true,
-  "version": "1.2.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,16 +9,21 @@
     "preview": "vite preview",
     "icons": "node scripts/icons.mjs",
     "test": "node --test tests/unit/*.test.ts",
-    "test:e2e": "node tests/e2e/sync.mjs && node tests/e2e/extras.mjs && node tests/e2e/faturas.mjs",
+    "test:e2e": "node tests/e2e/sync.mjs && node tests/e2e/extras.mjs && node tests/e2e/faturas.mjs && node tests/e2e/pagamentos.mjs && node tests/e2e/importar.mjs",
     "test:security": "node tests/e2e/security.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",
     "@supabase/supabase-js": "^2.121.0",
+    "@tesseract.js-data/por": "^1.0.0",
     "idb": "^8.0.4",
     "lucide-react": "^1.96.0",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "read-excel-file": "^9.3.32",
+    "tesseract.js": "^7.0.0",
+    "tesseract.js-core": "^7.0.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

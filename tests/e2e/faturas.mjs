@@ -122,9 +122,9 @@ try {
   await a.getByText(/^Era para/).waitFor({ state: 'hidden' })
   ok('assinaturas com recorrência, próxima cobrança e custo por mês')
 
-  await tab(a, 'Dívidas'); await main(a, 'Adicionar dívida'); await a.keyboard.type('90000'); await a.getByLabel('Dívida', { exact: true }).fill('Empréstimo'); await a.getByLabel('Banco').fill('Caixa'); await shot(a, 'f14-divida'); await main(a, 'Salvar dívida')
-  await tab(b, 'Dívidas'); await b.getByText('Caixa', { exact: true }).waitFor(); await b.getByRole('button', { name: /^Editar Empréstimo/ }).click()
-  assert.equal(await b.getByLabel('Banco').inputValue(), 'Caixa'); await main(b, 'Fechar')
+  await tab(a, 'Dívidas'); await main(a, 'Adicionar dívida'); await a.keyboard.type('90000'); await a.getByLabel('Dívida', { exact: true }).fill('Empréstimo'); await a.getByLabel('Credor').fill('Caixa'); await shot(a, 'f14-divida'); await main(a, 'Salvar dívida')
+  await tab(b, 'Dívidas'); await b.getByText('Caixa', { exact: true }).waitFor(); await b.getByRole('button', { name: /^Abrir Empréstimo/ }).click()
+  await b.getByRole('dialog').getByText('Caixa').waitFor(); await main(b, 'Fechar')
   ok('banco da dívida')
 
   // limite: 5.000,00 no Roxinho, 85,00 em aberto; Laranjinha sem limite

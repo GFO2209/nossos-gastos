@@ -22,13 +22,44 @@ export interface Expense extends Row {
   paid_installments: number // já quitadas quando a compra entrou no app
   invoice_id: string | null // da primeira parcela; definido pelo servidor
   invoice_ids: (string | null)[] // de cada parcela, na ordem
+  import_id?: string | null
+  import_key?: string | null
 }
 export interface Income extends Row { amount_cents: number; description: string; received_on: string }
+export type Unit = 'day' | 'month'
 export interface Debt extends Row {
-  amount_cents: number; description: string; negotiated: boolean; terms: string; bank: string
+  amount_cents: number | null // valor original; pode ser desconhecido num acordo
+  description: string; negotiated: boolean; terms: string
+  bank: string // credor
   negotiated_cents: number | null // valor do acordo
   installments: number | null
-  paid_installments: number
+  paid_installments: number // versão anterior do app; hoje valem os pagamentos registrados
+  prior_paid_cents: number // já pago antes de registrar aqui
+  down_payment_cents: number
+  down_payment_on: string | null
+  installment_cents: number | null // nulo: divisão igual
+  first_due_on: string | null
+  every: number
+  unit: Unit
+  responsible_id: string | null
+}
+export interface Fixed extends Row {
+  name: string; description: string; amount_cents: number; category: string
+  first_due_on: string; every: number; unit: Unit; starts_on: string; ends_on: string | null
+  responsible_id: string | null; card_id: string | null; notes: string; active: boolean
+}
+/** Só leitura, menos `canceled`: os vencimentos são gerados no banco. */
+export interface Occurrence extends Row { fixed_id: string; due_on: string; amount_cents: number; canceled: boolean }
+/** Pagamento confirmado de dívida, gasto fixo ou assinatura. */
+export interface Settlement extends Row {
+  debt_id: string | null; occurrence_id: string | null; subscription_id: string | null
+  due_on: string | null; amount_cents: number; discount_cents: number; paid_on: string
+  payer_id: string | null; card_id: string | null; note: string
+  launch: boolean; expense_id: string | null; repeat_ok: boolean
+}
+export interface ImportRow extends Row {
+  card_id: string; invoice_id: string; file_name: string; file_hash: string; issuer: string; holder: string; total_cents: number | null
+  created_count: number; skipped_count: number; moved_count: number; undone_by: string | null; undone_at: string | null
 }
 export interface Item extends Row {
   list: 'wish' | 'essential'
@@ -39,8 +70,11 @@ export interface Item extends Row {
   in_cart: boolean
 }
 export type Period = 'monthly' | 'semiannual' | 'yearly'
-export interface Subscription extends Row { service: string; period: Period; last_paid_on: string; amount_cents: number }
-export interface Payment extends Row { invoice_id: string; amount_cents: number; paid_on: string }
+export interface Subscription extends Row { service: string; period: Period; last_paid_on: string; amount_cents: number; next_due_on: string | null }
+export interface Payment extends Row {
+  invoice_id: string; amount_cents: number; paid_on: string
+  kind: 'payment' | 'credit'; payer_id: string | null; card_id: string | null; note: string; import_id: string | null
+}
 /** Só leitura: datas e vínculos são calculados no banco. Não tem autor (user_id vem vazio). */
 export interface Invoice extends Row {
   card_id: string
@@ -51,9 +85,11 @@ export interface Invoice extends Row {
   due_on: string // em dia útil
   due_reason: string
 }
-export interface Tables { expenses: Expense; incomes: Income; debts: Debt; items: Item; subscriptions: Subscription; invoices: Invoice; invoice_payments: Payment }
+export interface Tables { expenses: Expense; incomes: Income; debts: Debt; items: Item; subscriptions: Subscription; invoices: Invoice; invoice_payments: Payment
+  fixed_expenses: Fixed; fixed_occurrences: Occurrence; payments: Settlement; invoice_imports: ImportRow
+}
 export type Table = keyof Tables
-export const TABLES: Table[] = ['expenses', 'incomes', 'debts', 'items', 'subscriptions', 'invoices', 'invoice_payments']
+export const TABLES: Table[] = ['expenses', 'incomes', 'debts', 'items', 'subscriptions', 'invoices', 'invoice_payments', 'fixed_expenses', 'fixed_occurrences', 'payments', 'invoice_imports']
 
 export type ExpenseInput = Pick<Expense, 'amount_cents' | 'description' | 'category_id' | 'card_id' | 'spent_on'> & Partial<Pick<Expense, 'installments' | 'paid_installments'>>
 
@@ -139,9 +175,12 @@ export function mergeRows<T extends Row>(current: ReadonlyMap<string, T>, incomi
 const DEFAULTS: { [K in Table]: Partial<Tables[K]> } = {
   expenses: { category_id: null, card_id: null, installments: 1, paid_installments: 0, invoice_id: null, invoice_ids: [] },
   incomes: {},
-  debts: { negotiated: false, terms: '', bank: '', negotiated_cents: null, installments: null, paid_installments: 0 },
+  debts: { negotiated: false, terms: '', bank: '', negotiated_cents: null, installments: null, paid_installments: 0, prior_paid_cents: 0,
+    down_payment_cents: 0, down_payment_on: null, installment_cents: null, first_due_on: null, every: 1, unit: 'month', responsible_id: null },
   items: { photo_id: null, last_bought_on: null, in_cart: false },
-  subscriptions: {}, invoices: {}, invoice_payments: {},
+  subscriptions: { next_due_on: null }, invoices: {}, invoice_payments: { kind: 'payment', payer_id: null, card_id: null, note: '' },
+  fixed_expenses: { active: true }, fixed_occurrences: {}, invoice_imports: {},
+  payments: { debt_id: null, occurrence_id: null, subscription_id: null, due_on: null, discount_cents: 0, payer_id: null, card_id: null, note: '', launch: false, expense_id: null },
 }
 
 /** O que a tela mostra: dados do servidor + alterações locais ainda na fila, sem os excluídos. */
@@ -305,21 +344,10 @@ export function commitments(bills: Bill[], today: string) {
 export const usedLimit = (bills: Bill[], cardId: string) => sumRest(bills.filter((b) => b.card_id === cardId))
 const sumRest = (list: Bill[]) => list.reduce((t, b) => t + b.rest, 0)
 
-// ---------------------------------------------------------------- Dívidas
-
-/** Situação da dívida: valor que vale hoje (o do acordo, se houver), parcelas e quanto falta. */
-export function debtProgress(d: Debt) {
-  const value = (d.negotiated && d.negotiated_cents) || d.amount_cents
-  const count = (d.negotiated && d.installments) || 0
-  const done = Math.min(d.paid_installments ?? 0, count)
-  const paid = done ? Math.floor(value / count) * done + (value % count) : 0
-  return { value, count, done, rest: value - paid }
-}
-
 // ---------------------------------------------------------------- Assinaturas
 
 export const PERIODS: Record<Period, { label: string; months: number }> = {
   monthly: { label: 'Mensal', months: 1 }, semiannual: { label: 'Semestral', months: 6 }, yearly: { label: 'Anual', months: 12 },
 }
-export const nextPayment = (s: Subscription) => addMonths(s.last_paid_on, PERIODS[s.period].months)
+export const nextPayment = (s: Subscription) => s.next_due_on ?? addMonths(s.last_paid_on, PERIODS[s.period].months)
 export const perMonth = (list: Subscription[]) => Math.round(list.reduce((t, s) => t + s.amount_cents / PERIODS[s.period].months, 0))

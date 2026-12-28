@@ -17,7 +17,7 @@ export interface CardSettings {
   name: string; brand: string; holder: string; limit_cents: number | null; color: string
   due_day: number | null; closing_days: number | null; closing_day_included: boolean; closing_from_adjusted: boolean
 }
-export interface Card extends CardSettings { id: string; kind: 'cash' | 'pix' | 'debit' | 'credit' | 'other'; position: number; archived: boolean }
+export interface Card extends CardSettings { id: string; last4?: string; kind: 'cash' | 'pix' | 'debit' | 'credit' | 'other'; position: number; archived: boolean }
 export interface Holiday { id: string; name: string; month: number; day: number; year: number | null }
 export type Rows = { [K in Table]: ReadonlyMap<string, Tables[K]> }
 
@@ -45,7 +45,8 @@ const savedUser = (): User | null => {
   try { return JSON.parse(localStorage.getItem(LAST_USER) ?? 'null') } catch { return null }
 }
 
-const NO_ROWS: Rows = { expenses: new Map(), incomes: new Map(), debts: new Map(), items: new Map(), subscriptions: new Map(), invoices: new Map(), invoice_payments: new Map() }
+const NO_ROWS: Rows = { expenses: new Map(), incomes: new Map(), debts: new Map(), items: new Map(), subscriptions: new Map(), invoices: new Map(), invoice_payments: new Map(),
+  fixed_expenses: new Map(), fixed_occurrences: new Map(), payments: new Map(), invoice_imports: new Map() }
 const EMPTY_GROUP = { dataReady: false, members: [], categories: [], cards: [], holidays: [], rows: NO_ROWS, photos: new Map<string, string>(), live: false }
 
 let state: State = {
@@ -370,7 +371,7 @@ async function runSync() {
   const [membersRes, categoriesRes, cardsRes, holidaysRes, ...lists] = await Promise.all([
     supabase.from('group_members').select('user_id, role, left_at, profiles(name)').eq('group_id', gid).order('joined_at').order('user_id'),
     supabase.from('categories').select('id, name, icon, position, archived_at').eq('group_id', gid).order('position').order('name'),
-    supabase.from('cards').select('id, name, kind, brand, holder, limit_cents, color, due_day, closing_days, closing_day_included, closing_from_adjusted, position, archived_at').eq('group_id', gid).order('position').order('name'),
+    supabase.from('cards').select('id, name, kind, brand, holder, limit_cents, color, due_day, closing_days, closing_day_included, closing_from_adjusted, last4, position, archived_at').eq('group_id', gid).order('position').order('name'),
     supabase.from('group_holidays').select('id, name, month, day, year').eq('group_id', gid).is('archived_at', null).order('month').order('day'),
     ...TABLES.map((t) => fetchRows(t, gid)),
   ])
@@ -577,6 +578,24 @@ export const previewInvoices = (gid: string, c: CardSettings) => call<Plan[]>(su
 export interface CardChange { id: number; user_id: string | null; changed_at: string; before: Partial<CardSettings>; after: Partial<CardSettings> }
 export const cardHistory = (card: string) =>
   call<CardChange[]>(supabase.from('card_history').select('id, user_id, changed_at, before, after').eq('card_id', card).order('id', { ascending: false }).limit(50))
+
+export interface LoggedChange { id: number; row_id: string; entity: string; user_id: string | null; changed_at: string; before: Record<string, unknown>; after: Record<string, unknown> }
+/** Quem mudou o quê, e quando, em qualquer das linhas informadas. */
+export const changeLog = (rows: string[]) =>
+  call<LoggedChange[]>(supabase.from('change_log').select('id, row_id, entity, user_id, changed_at, before, after').in('row_id', rows.slice(0, 100)).order('id', { ascending: false }).limit(100))
+
+export interface ImportInput {
+  id: string // o mesmo a cada tentativa: confirmar de novo não repete
+  card_id: string; due_on: string; closes_on: string | null; total_cents: number | null
+  file_name: string; file_hash: string; issuer: string; holder: string; last4: string
+  lines: { kind: 'purchase' | 'credit' | 'payment'; key: string; description: string; date: string; amount_cents: number; number: number; of: number; category_id: string | null; expense_id: string | null }[]
+}
+export async function importInvoice(p: ImportInput): Promise<Result<{ created: number; skipped: number; moved: number }>> {
+  const r = await call<{ created: number; skipped: number; moved: number }>(supabase.rpc('import_invoice', { p }))
+  if (r.error === undefined) await sync()
+  return r
+}
+export const undoImport = (id: string) => change(supabase.rpc('undo_import', { import: id }))
 
 export const savePlace = (gid: string, place: { uf: string | null; city: string; timezone: string }) => change(supabase.from('groups').update(place).eq('id', gid))
 export const listHolidays = (gid: string, y: number) => call<{ day: string; name: string }[]>(supabase.rpc('list_holidays', { gid, y }))

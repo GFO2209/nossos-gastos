@@ -1,11 +1,15 @@
-import { ChevronRight } from 'lucide-react'
-import { commitments, daysBetween, formatBRL, formatDate, formatMoment, monthLabel, monthOf, sumCents, totalsByUser, usedLimit, type Bill, type Expense } from '../lib/logic.ts'
+import { ArrowDownLeft, ArrowUpRight, Banknote, ChevronRight, CreditCard, HandCoins } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { commitments, daysBetween, formatBRL, formatDate, formatMoment, monthLabel, monthOf, sumCents, totalsByUser, usedLimit, type Bill, type Debt, type Expense, type Fixed, type Income, type Part, type Payment, type Settlement } from '../lib/logic.ts'
+import { debtState, fixedPerMonth, futureParts, upcoming, type Due } from '../lib/plan.ts'
 import type { Card, Group, State, User } from '../lib/store.ts'
 import { getShowLimits } from '../lib/theme.ts'
-import { Empty, ExpenseRow, memberColor, Page } from './common.tsx'
+import { DueTag, Empty, ExpenseRow, Fold, memberColor, memberName, Page, PayButton, Progress } from './common.tsx'
+import { percentText } from './Debts.tsx'
 
-export function Home({ s, user, group, expenses, bills, today, onEdit, onAll, onBills, onCards }: {
-  s: State; user: User; group: Group; expenses: Expense[]; today: string; onEdit: (e: Expense) => void; onAll: () => void; bills: Bill[]; onBills: () => void; onCards: () => void
+export function Home({ s, user, group, expenses, incomes, parts, bills, billPayments, debts, fixed, payments, dues, today, onEdit, onAll, onBills, onCards, onDebts, onDue, onPay }: {
+  s: State; user: User; group: Group; expenses: Expense[]; incomes: Income[]; parts: Part[]; bills: Bill[]; billPayments: Payment[]; debts: Debt[]; fixed: Fixed[]; payments: Settlement[]; dues: Due[]; today: string
+  onEdit: (e: Expense) => void; onAll: () => void; onBills: () => void; onCards: () => void; onDebts: () => void; onDue: (d: Due) => void; onPay?: (d: Due) => void
 }) {
   const month = monthOf(today)
   const list = expenses.filter((e) => monthOf(e.spent_on) === month)
@@ -16,13 +20,24 @@ export function Home({ s, user, group, expenses, bills, today, onEdit, onAll, on
   const cards = s.cards.filter((c) => c.kind === 'credit' && !c.archived)
   const due = commitments(bills, today)
   const days = due.next ? daysBetween(today, due.next.due_on) : 0
+  const income = sumCents(incomes.filter((i) => monthOf(i.received_on) === month))
+  // pagos sem gasto ligado: contam no saldo uma vez, aqui
+  const debtOut = payments.filter((p) => p.debt_id && !p.launch && !p.expense_id && monthOf(p.paid_on) === month).reduce((t, p) => t + p.amount_cents, 0)
+  const balance = income - total - debtOut
+  const states = debts.map((d) => ({ d, p: debtState(d, payments, today) }))
+  const owed = states.reduce((t, x) => t + x.p.rest, 0)
+  const settled = states.filter((x) => x.d.negotiated).reduce((t, x) => t + x.p.paid, 0)
+  const future = futureParts(parts, bills, today).reduce((t, p) => t + p.amount_cents, 0)
+  const limited = cards.filter((c) => c.limit_cents)
+  const available = limited.reduce((t, c) => t + c.limit_cents! - usedLimit(bills, c.id), 0)
   // inclui exclusões: a data é a mesma em todos os aparelhos
   let updated = ''
-  for (const r of s.rows.expenses.values()) if (!updated || Date.parse(r.updated_at) > Date.parse(updated)) updated = r.updated_at
+  for (const t of ['expenses', 'payments'] as const) for (const r of s.rows[t].values()) if (!updated || Date.parse(r.updated_at) > Date.parse(updated)) updated = r.updated_at
+  const canWrite = group.role !== 'viewer'
 
   return (
     <Page title="Gastos" above={group.name}>
-      <section className="card px-5 py-5">
+      <section className="hero px-5 py-5">
         <h2 className="text-[13px] font-semibold text-muted">GASTOS DO MÊS</h2>
         <p key={total} data-testid="total" className="bump money mt-1 origin-left text-[clamp(2.25rem,12vw,3.25rem)] leading-tight font-bold tracking-tight">{s.dataReady ? formatBRL(total) : '…'}</p>
         <p className="text-[15px] text-muted">{monthLabel(month)} · <span data-testid="count">{list.length === 1 ? '1 despesa registrada' : `${list.length} despesas registradas`}</span></p>
@@ -43,27 +58,37 @@ export function Home({ s, user, group, expenses, bills, today, onEdit, onAll, on
         {updated && <p className="mt-3 border-t border-line pt-3 text-[13px] text-muted">Última atualização: {formatMoment(updated)}</p>}
       </section>
 
-      {cards.length > 0 && (
-        <section className="card mt-4 px-5 py-4">
-          <h2 className="text-[13px] font-semibold text-muted">LIMITE DOS CARTÕES</h2>
-          <ul className="grid grid-cols-1 gap-4 pt-3" aria-label="Limite dos cartões">
-            {cards.map((c) => <LimitBar key={c.id} card={c} used={usedLimit(bills, c.id)} onSet={group.role === 'viewer' ? undefined : onCards} />)}
-          </ul>
-        </section>
-      )}
+      <Fold id="indicadores" title="Indicadores do mês">
+        <dl className="card grid grid-cols-1 overflow-hidden">
+          <Heading>Já realizado</Heading>
+          <Line label="Entradas" value={formatBRL(income)} id="ind-income" />
+          <Line label="Gastos" value={formatBRL(total)} id="ind-spent" />
+          {debtOut > 0 && <Line label="Dívidas pagas, fora dos gastos" value={formatBRL(debtOut)} id="ind-debt-out" />}
+          <Line label="Saldo do período" value={formatBRL(balance)} id="ind-balance" danger={balance < 0} />
+          <Heading>Compromissos</Heading>
+          <Line label="Gastos fixos por mês" value={formatBRL(fixedPerMonth(fixed))} id="ind-fixed" />
+          <Line label="Dívidas em aberto" value={formatBRL(owed)} id="ind-debts" />
+          <Line label="Já pago em renegociações" value={formatBRL(settled)} id="ind-settled" good={settled > 0} />
+          <Line label="Parcelas futuras no cartão" value={formatBRL(future)} id="ind-future" />
+          {limited.length > 0 && <Line label="Limite disponível" value={formatBRL(available)} id="ind-limit" danger={available < 0} />}
+        </dl>
+      </Fold>
 
-      {credit.size > 0 && (
-        <section className="card mt-4 px-5 py-4" aria-label="Resumo financeiro">
-          <h2 className="text-[13px] font-semibold text-muted">COMPRAS DO MÊS</h2>
-          <dl className="grid gap-1 pt-1">
-            <Line label="Total de despesas" value={formatBRL(total)} />
-            <Line label="No cartão de crédito" value={formatBRL(sumCents(list.filter((e) => e.card_id && credit.has(e.card_id))))} id="on-credit" />
-          </dl>
-          <div className="mt-3 border-t border-line pt-3">
-            <h2 className="text-[13px] font-semibold text-muted">FATURAS A PAGAR</h2>
-            <dl className="grid gap-1 pt-1">
-              <Line label="Em aberto" value={formatBRL(due.total)} id="owed" />
-              <Line label="Nos próximos 30 dias" value={formatBRL(due.in30)} id="in30" />
+      <Upcoming s={s} dues={dues} today={today} onDue={onDue} onPay={onPay} />
+
+      {cards.length > 0 && (
+        <Fold id="faturas" title="Faturas" aside={formatBRL(due.total)}>
+          <div className="card px-5 py-4">
+            <h3 className="text-[13px] font-semibold text-muted">LIMITE DOS CARTÕES</h3>
+            <ul className="grid grid-cols-1 gap-4 pt-3" aria-label="Limite dos cartões">
+              {cards.map((c) => <LimitBar key={c.id} card={c} used={usedLimit(bills, c.id)} onSet={canWrite ? onCards : undefined} />)}
+            </ul>
+          </div>
+          <div className="card mt-3 px-5 py-4">
+            <dl className="-mx-5 -mt-2">
+              <Line label="Compras do mês no crédito" value={formatBRL(sumCents(list.filter((e) => e.card_id && credit.has(e.card_id))))} id="on-credit" />
+              <Line label="Faturas em aberto" value={formatBRL(due.total)} id="owed" />
+              <Line label="A pagar em 30 dias" value={formatBRL(due.in30)} id="in30" />
               {due.overdue > 0 && <Line label="Já vencido" value={formatBRL(due.overdue)} danger />}
             </dl>
             <button className="-mb-2 flex min-h-11 w-full items-center gap-2 py-1.5 text-left text-accent" onClick={onBills}>
@@ -73,25 +98,108 @@ export function Home({ s, user, group, expenses, bills, today, onEdit, onAll, on
               <ChevronRight size={18} className="shrink-0" aria-hidden />
             </button>
           </div>
-        </section>
+        </Fold>
       )}
 
-      <section className="mt-6">
-        <div className="flex items-center justify-between pl-4">
-          <h2 className="text-xl font-bold tracking-tight">Últimas despesas</h2>
-          {expenses.length > 0 && <button className="flex h-11 items-center gap-0.5 pr-1 text-accent" onClick={onAll}>Ver todas <ChevronRight size={18} aria-hidden /></button>}
-        </div>
-        {list.length
-          ? <ul className="card mt-1 overflow-hidden">{list.slice(0, 5).map((e) => <ExpenseRow key={e.id} expense={e} s={s} meId={user.id} onEdit={group.role === 'viewer' ? undefined : onEdit} />)}</ul>
-          : s.dataReady && <Empty>Nenhum gasto em {monthLabel(month).toLowerCase()}. {group.role !== 'viewer' && 'Toque em “Adicionar gasto” para lançar o primeiro.'}</Empty>}
-      </section>
+      {debts.length > 0 && (
+        <Fold id="dividas" title="Dívidas" aside={formatBRL(owed)}>
+          <div className="card px-5 py-4">
+            <ul className="grid grid-cols-1 gap-4" aria-label="Resumo das dívidas">
+              {states.filter((x) => x.p.rest > 0).sort((a, b) => Number(b.d.negotiated) - Number(a.d.negotiated) || b.p.rest - a.p.rest).slice(0, 4).map(({ d, p }) => (
+                <li key={d.id}>
+                  <div className="flex items-baseline justify-between gap-3"><span className="min-w-0 truncate font-medium">{d.description}</span><span className="money font-semibold">{formatBRL(p.rest)}</span></div>
+                  {(d.negotiated || p.paid > 0) && <><Progress className="mt-1.5" percent={p.percent} label={`Quitado de ${d.description}`} /><p className="mt-1 text-[15px] text-muted">{percentText(p)} pago</p></>}
+                </li>
+              ))}
+            </ul>
+            <button className="-mb-2 flex min-h-11 w-full items-center gap-2 pt-2 text-left text-accent" onClick={onDebts}><span className="flex-1">Ver dívidas</span><ChevronRight size={18} aria-hidden /></button>
+          </div>
+        </Fold>
+      )}
+
+      <Fold id="movimentos" title="Últimas movimentações">
+        <Moves s={s} user={user} expenses={expenses} incomes={incomes} payments={payments} debts={debts} bills={bills} billPayments={billPayments} onEdit={canWrite ? onEdit : undefined} />
+        {expenses.length > 0 && <button className="flex h-11 w-full items-center justify-end gap-0.5 pr-1 text-accent" onClick={onAll}>Ver todas <ChevronRight size={18} aria-hidden /></button>}
+        {!list.length && s.dataReady && <Empty>Nenhum gasto em {monthLabel(month).toLowerCase()}. {canWrite && 'Toque em “Adicionar gasto” para lançar o primeiro.'}</Empty>}
+      </Fold>
     </Page>
   )
 }
 
-const Line = ({ label, value, id, danger }: { label: string; value: string; id?: string; danger?: boolean }) => (
-  <div className={`flex justify-between gap-3 py-0.5 ${danger ? 'text-danger' : ''}`}><dt>{label}</dt><dd className="money font-semibold" data-testid={id}>{value}</dd></div>
+const Heading = ({ children }: { children: ReactNode }) => <div className="px-5 pt-3 text-[13px] font-semibold text-muted">{children}</div>
+const Line = ({ label, value, id, danger, good }: { label: string; value: string; id?: string; danger?: boolean; good?: boolean }) => (
+  <div className={`flex items-baseline justify-between gap-3 px-5 py-1.5 last:pb-3 ${danger ? 'text-danger' : ''}`}><dt className="min-w-0">{label}</dt><dd className={`money font-semibold ${good ? 'text-good' : ''}`} data-testid={id}>{value}</dd></div>
 )
+
+// ---------------------------------------------------------------- Próximos 2 dias
+
+const SHOWN = 4
+function Upcoming({ s, dues, today, onDue, onPay }: { s: State; dues: Due[]; today: string; onDue: (d: Due) => void; onPay?: (d: Due) => void }) {
+  const [all, setAll] = useState(false)
+  const { list, late, total, lateTotal } = upcoming(dues, today)
+  // pendentes antes dos pagos
+  const ordered = [...list].sort((a, b) => Number(a.status === 'paid') - Number(b.status === 'paid') || a.due.localeCompare(b.due))
+  const shown = all ? ordered : ordered.slice(0, SHOWN)
+  const row = (d: Due) => (
+    <li key={d.key} className="flex items-center border-b border-line last:border-0">
+      <button className="flex min-w-0 flex-1 gap-3 px-4 py-3 text-left active:bg-sunken" onClick={() => onDue(d)} aria-label={`Abrir ${d.name}, ${formatBRL(d.amount)}`}>
+        <span className={`mt-1.5 h-10 w-1.5 shrink-0 rounded-full ${d.status === 'paid' ? 'bg-good' : d.status === 'late' ? 'bg-danger' : 'bg-soon'}`} aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-baseline justify-between gap-x-3"><span className="line-clamp-2 max-w-full font-medium break-words">{d.name}</span><span className={`money font-semibold ${d.status === 'paid' ? 'text-muted' : ''}`}>{formatBRL(d.amount)}</span></span>
+          <DueTag due={d} today={today} />
+          <span className="block text-[15px] break-words text-muted">{d.category}{(d.holder || d.responsible) && ` · ${d.holder || memberName(s.members, d.responsible!)}`}</span>
+          {d.onCard && d.status !== 'paid' && <span className="block text-[15px] text-muted">No cartão de crédito: fora do total</span>}
+        </span>
+      </button>
+      {onPay && d.status !== 'paid' && <PayButton name={d.name} onClick={() => onPay(d)} />}
+    </li>
+  )
+  return (
+    <>
+      <Fold id="proximos" title="Próximos 2 dias" aside={<span data-testid="next-total">{formatBRL(total)}</span>}>
+        {list.length ? (
+          <>
+            <ul className="card overflow-hidden" aria-label="Próximos 2 dias">{shown.map(row)}</ul>
+            {ordered.length > SHOWN && <button className="flex h-11 w-full items-center justify-center text-accent" onClick={() => setAll(!all)}>{all ? 'Mostrar menos' : `Ver todos (${ordered.length})`}</button>}
+          </>
+        ) : s.dataReady && <Empty>Nada vence de hoje até depois de amanhã.</Empty>}
+      </Fold>
+      {late.length > 0 && (
+        <Fold id="atrasados" title="Atrasados" aside={<span className="text-danger" data-testid="late-total">{formatBRL(lateTotal)}</span>}>
+          <ul className="card overflow-hidden" aria-label="Atrasados">{late.map(row)}</ul>
+        </Fold>
+      )}
+    </>
+  )
+}
+
+// ---------------------------------------------------------------- Movimentações
+
+function Moves({ s, user, expenses, incomes, payments, debts, bills, billPayments, onEdit }: {
+  s: State; user: User; expenses: Expense[]; incomes: Income[]; payments: Settlement[]; debts: Debt[]; bills: Bill[]; billPayments: Payment[]; onEdit?: (e: Expense) => void
+}) {
+  const move = (id: string, icon: typeof Banknote, title: string, amount: number, date: string, who: string, plus: boolean, pending?: boolean) => {
+    const Icon = icon
+    return (
+      <li key={id} className="flex items-center gap-3 border-b border-line px-4 py-3 last:border-0">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-sunken"><Icon size={19} strokeWidth={1.9} aria-hidden /></span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline justify-between gap-3"><span className="line-clamp-2 min-w-0 font-medium break-words">{title}</span><span className={`money flex items-center gap-1 font-semibold ${plus ? 'text-good' : ''}`}>{plus ? <ArrowDownLeft size={15} aria-label="Entrou" /> : <ArrowUpRight size={15} className="text-muted" aria-label="Saiu" />}{formatBRL(amount)}</span></span>
+          <span className="flex justify-between gap-3 text-[15px] text-muted"><span className="min-w-0 truncate">{memberName(s.members, who)}</span><span className="shrink-0 tabular-nums">{pending ? 'Aguardando envio' : formatDate(date)}</span></span>
+        </span>
+      </li>
+    )
+  }
+  const rows: { date: string; at: string; view: ReactNode }[] = [
+    ...expenses.slice(0, 6).map((e) => ({ date: e.spent_on, at: e.created_at, view: <ExpenseRow key={e.id} expense={e} s={s} meId={user.id} onEdit={onEdit} /> })),
+    ...incomes.slice(0, 6).map((i) => ({ date: i.received_on, at: i.created_at, view: move(i.id, Banknote, i.description, i.amount_cents, i.received_on, i.user_id, true, i.pending) })),
+    // com gasto ligado, o próprio gasto já aparece
+    ...payments.filter((p) => p.debt_id && !p.launch && !p.expense_id).map((p) => ({ date: p.paid_on, at: p.created_at, view: move(p.id, HandCoins, `Dívida: ${debts.find((d) => d.id === p.debt_id)?.description ?? 'retirada'}`, p.amount_cents, p.paid_on, p.payer_id ?? p.user_id, false, p.pending) })),
+    ...billPayments.filter((p) => p.kind !== 'credit').slice(0, 6).map((p) => ({ date: p.paid_on, at: p.created_at, view: move(p.id, CreditCard, `Fatura ${s.cards.find((c) => c.id === bills.find((b) => b.id === p.invoice_id)?.card_id)?.name ?? ''}`, p.amount_cents, p.paid_on, p.payer_id ?? p.user_id, false, p.pending) })),
+  ]
+  rows.sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at))
+  return rows.length ? <ul className="card overflow-hidden">{rows.slice(0, 6).map((r) => r.view)}</ul> : null
+}
 
 function LimitBar({ card: c, used, onSet }: { card: Card; used: number; onSet?: () => void }) {
   if (!c.limit_cents) return (

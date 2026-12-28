@@ -30,6 +30,10 @@ Depois, no painel do Supabase, em Authentication > URL Configuration, coloque o 
 - **Parcelas:** a compra é um gasto só, contado inteiro na data dela. `expenses.invoice_ids` guarda a fatura de cada parcela; os centavos que sobram da divisão ficam na primeira.
 - **Feriados:** nacionais, bancários (Carnaval e Corpus Christi) e estaduais ficam em `private.holiday_rules`; os municipais são cadastrados pelo grupo.
 - **Pagamento de fatura** fica em `invoice_payments` e nunca entra no total de gastos.
+- **Pagamentos** (`20261229000000_pagamentos_fixos_importacao.sql`): dívidas, gastos fixos e assinaturas são confirmados na mesma tabela `payments`, cujo gatilho atualiza o saldo e cria, liga ou retira o gasto na mesma transação. Um vencimento só tem um pagamento ativo; estorno é exclusão lógica e cada mudança fica em `change_log`. O que o pagamento de dívida abate é sempre a soma dos pagamentos, nunca o número de parcelas.
+- **Gastos fixos:** `fixed_expenses` é a regra e `fixed_occurrences` os vencimentos, criados pelo banco com cerca de um mês de antecedência, um por data.
+- **Próximos 2 dias e indicadores:** `src/lib/plan.ts` junta faturas, dívidas, gastos fixos e assinaturas. O que é pago no cartão de crédito não soma, porque sai na fatura.
+- **Importação de fatura:** `src/lib/read-file.ts` (PDF, imagem, CSV e XLSX) e `src/lib/statement.ts` (interpretação) rodam no aparelho; o arquivo não é enviado. O que não foi lido fica marcado. A gravação é uma chamada só, `import_invoice`, desfeita por `undo_import`; `import_key` impede repetir lançamentos.
 - **Fotos** são reduzidas no aparelho para 480 px, guardadas na tabela `photos` (com o mesmo RLS) e baixadas uma única vez por aparelho.
 - **Exclusão:** a linha é marcada como excluída, para que os aparelhos que estavam sem internet também fiquem sabendo.
 - **Saída do grupo:** os gastos de quem saiu continuam nos totais.
@@ -46,5 +50,5 @@ Requerem Playwright e criam contas `@example.com` no projeto apontado.
 npm run build && npx vite preview --port 4173
 APP_URL=http://localhost:4173 npm run test:e2e
 SUPABASE_URL=... SUPABASE_KEY=... REALTIME=1 npm run test:security
-psql -v ON_ERROR_STOP=1 -f tests/db/faturas.sql   # regras de fatura, em um banco local
+for t in faturas pagamentos; do psql -v ON_ERROR_STOP=1 -f tests/db/$t.sql; done   # regras do banco, em um banco local
 ```

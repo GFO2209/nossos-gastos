@@ -71,14 +71,17 @@ try {
   await main(a, 'Adicionar dívida'); await a.keyboard.type('120000'); await a.getByLabel('Dívida', { exact: true }).fill('Loja'); await main(a, 'Salvar dívida')
   await tab(b, 'Dívidas')
   await b.getByTestId('open').getByText('Empréstimo').waitFor(); await b.getByTestId('open').getByText('Loja').waitFor()
-  await b.getByRole('button', { name: /^Editar Loja/ }).click(); await b.getByRole('radio', { name: 'Negociada', exact: true }).click()
+  const editLoja = async () => { await b.getByRole('button', { name: /^Abrir Loja/ }).click(); await main(b, 'Editar dívida') }
+  await editLoja(); await b.getByRole('radio', { name: 'Negociada', exact: true }).click()
   await b.getByLabel(/Como ficou/).fill('12x de R$ 100, todo dia 10'); await shot(b, 'x04-divida'); await main(b, 'Salvar alterações')
+  await b.getByRole('dialog', { name: 'Loja' }).getByRole('button', { name: 'Fechar' }).click()
   await a.getByTestId('negotiated').getByText('12x de R$ 100, todo dia 10').waitFor()
   assert.equal(await a.getByTestId('open').getByText('Loja').count(), 0)
   assert.equal(await text(a.getByTestId('debt-total')), 'R$ 3.700,00')
-  // acordo: de R$ 1.200,00 por R$ 900,00 em 9 vezes, 3 já pagas
-  await b.getByRole('button', { name: /^Editar Loja/ }).click(); await b.getByLabel('Valor da negociação').fill('90000'); await b.getByLabel('Parcelas', { exact: true }).fill('9'); await b.getByLabel('Já pagas').fill('2')
-  await main(b, 'Mais uma parcela paga'); await b.getByText(/^3 de 9 pagas, 9x de R\$.100,00$/).waitFor(); await b.getByLabel('Já pagas').scrollIntoViewIfNeeded(); await shot(b, 'x12-acordo'); await main(b, 'Salvar alterações')
+  // acordo: de R$ 1.200,00 por R$ 900,00 em 9 vezes, 3 já pagas antes de usar o app
+  await editLoja(); await b.getByLabel('Valor da negociação').fill('90000'); await b.getByLabel('Parcelas', { exact: true }).fill('9'); await b.getByLabel('Já pagas').fill('3')
+  await b.getByText(/^3 de 9 pagas, 9x de R\$.100,00/).waitFor(); await b.getByLabel('Já pagas').scrollIntoViewIfNeeded(); await shot(b, 'x12-acordo'); await main(b, 'Salvar alterações')
+  await b.getByRole('dialog', { name: 'Loja' }).getByRole('button', { name: 'Fechar' }).click()
   const deal = a.getByTestId('negotiated')
   await deal.getByText('3 de 9 parcelas pagas').waitFor(); await deal.getByText(/^Falta R\$.600,00$/).waitFor(); await deal.getByText(/^era R\$.1\.200,00$/).waitFor()
   assert.equal(await text(a.getByTestId('debt-total')), 'R$ 3.100,00')
@@ -136,8 +139,8 @@ try {
 
   await a.getByRole('button', { name: 'Adicionar gasto' }).click(); await a.getByRole('heading', { name: 'Novo gasto' }).waitFor(); await main(a, 'Fechar')
   ok('adicionar gasto continua disponível dentro das outras abas')
-  await tab(a, 'Configurações'); await a.getByRole('radio', { name: 'Escuro' }).click()
-  await tab(a, 'Gastos'); await a.waitForTimeout(3600); await shot(a, 'x10-escuro')
+  await tab(a, 'Configurações'); await a.getByRole('radio', { name: 'Claro' }).click()
+  await tab(a, 'Gastos'); await a.waitForTimeout(3600); await shot(a, 'x10-claro')
   const tiny = await device('320px', { viewport: { width: 320, height: 600 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, storageState: await b.context().storageState() })
   await tiny.goto(URL); await total(tiny, 'R$ 139,90'); await shot(tiny, 'x11-320')
   assert.deepEqual(errors, []); ok('cabe em 320 px e sem erro de JavaScript')

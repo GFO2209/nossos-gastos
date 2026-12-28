@@ -1,7 +1,7 @@
 export type Theme = 'system' | 'light' | 'dark'
 const media = matchMedia('(prefers-color-scheme: dark)')
 
-export const getTheme = () => (localStorage.getItem('tema') as Theme | null) ?? 'system'
+export const getTheme = () => (localStorage.getItem('tema') as Theme | null) ?? 'dark'
 export function setTheme(t: Theme) {
   localStorage.setItem('tema', t)
   apply()

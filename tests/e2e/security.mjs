@@ -126,6 +126,42 @@ await good(beto.from('debts').update({ negotiated: true }).eq('id', debt.id)); c
 await good(beto.from('items').update({ deleted_at: new Date().toISOString() }).eq('id', item.id))
 assert.equal((await good(ana.from('photos').select('id'))).length, 0); console.log('ok   excluir o item apaga a foto')
 
+// ---------- gastos fixos, pagamentos e importação
+const fixo = { id: id(), group_id: gid, name: 'Aluguel', amount_cents: 100, first_due_on: today, starts_on: today }
+await good(ana.from('fixed_expenses').insert(fixo))
+const occ = (await good(beto.from('fixed_occurrences').select('*').eq('fixed_id', fixo.id).order('due_on')))[0]
+const paid = { id: id(), group_id: gid, occurrence_id: occ.id, amount_cents: 100, paid_on: today, launch: true }
+await good(beto.from('payments').insert(paid)); await good(ana.from('payments').update({ note: 'x' }).eq('id', paid.id))
+const file = (o = {}) => ({ id: id(), card_id: credit.id, due_on: today, file_name: 'f.csv', lines: [{ kind: 'purchase', key: 'k', description: 'Loja', date: today, amount_cents: 100, number: 1, of: 3 }], ...o })
+const doc = file(); await good(beto.rpc('import_invoice', { p: doc }))
+for (const t of ['fixed_expenses', 'fixed_occurrences', 'payments', 'invoice_imports', 'change_log']) {
+  assert.ok((await good(beto.from(t).select('id'))).length > 0)
+  await denied(intruso.from(t).select('*').eq('group_id', gid), `estranho lê ${t}`)
+  await denied(client().from(t).select('*'), `sem login lê ${t}`)
+  await denied(ana.from(t).delete().eq('group_id', gid).select(), `apagar linha de ${t}`)
+}
+await denied(intruso.from('fixed_expenses').insert({ ...fixo, id: id() }), 'estranho cria gasto fixo')
+await denied(intruso.from('payments').insert({ ...paid, id: id(), occurrence_id: null, debt_id: debt.id }), 'estranho paga dívida')
+await denied(intruso.from('payments').insert({ ...paid, id: id(), group_id: other, occurrence_id: null, debt_id: debt.id }), 'pagar dívida de outro grupo pelo próprio')
+await denied(intruso.from('payments').update({ amount_cents: 1 }).eq('id', paid.id).select(), 'estranho edita pagamento')
+await denied(intruso.from('fixed_occurrences').update({ canceled: true }).eq('id', occ.id).select(), 'estranho cancela vencimento')
+await denied(intruso.from('debts').insert({ id: id(), group_id: other, amount_cents: 1, description: 'x', responsible_id: ana.uid }), 'responsável de outro grupo')
+await denied(intruso.from('fixed_expenses').insert({ ...fixo, id: id(), group_id: other, card_id: credit.id }), 'gasto fixo no cartão de outro grupo')
+await denied(intruso.rpc('import_invoice', { p: file() }), 'estranho importa fatura')
+await denied(client().rpc('import_invoice', { p: file() }), 'sem login importa fatura')
+await denied(intruso.rpc('import_invoice', { p: doc }), 'estranho repete importação alheia')
+await denied(intruso.rpc('undo_import', { import: doc.id }), 'estranho desfaz importação')
+await denied(beto.from('payments').insert({ ...paid, id: id() }), 'pagar o mesmo vencimento de novo')
+await denied(beto.from('payments').update({ expense_id: null }).eq('id', paid.id).select(), 'desligar o gasto do pagamento')
+await denied(beto.from('payments').update({ user_id: ana.uid }).eq('id', paid.id).select(), 'trocar quem registrou')
+await denied(beto.from('fixed_occurrences').insert({ group_id: gid, fixed_id: fixo.id, due_on: '2030-01-01', amount_cents: 1 }), 'criar vencimento direto')
+await denied(beto.from('invoice_imports').insert({ id: id(), group_id: gid, card_id: credit.id, invoice_id: bought.invoice_id }), 'criar importação direto')
+await denied(beto.from('change_log').update({ after: {} }).eq('group_id', gid).select(), 'reescrever alterações')
+await denied(beto.from('change_log').insert({ group_id: gid, entity: 'x', row_id: id(), before: {}, after: {} }), 'inventar alteração')
+await denied(ana.from('expenses').insert(exp({ card_id: credit.id, anchored: true })), 'escolher a fatura à mão')
+await denied(ana.from('expenses').insert(exp({ import_id: doc.id })), 'fingir origem de importação')
+await denied(beto.rpc('import_invoice', { p: file({ lines: [{ kind: 'purchase', key: 'z', description: 'x', date: today, amount_cents: 1, number: 1, of: 1, category_id: otherCat.id }] }) }), 'importar com categoria de outro grupo')
+
 await good(ana.rpc('set_member_role', { gid, member: beto.uid, new_role: 'viewer' }))
 await denied(beto.from('debts').insert({ ...debt, id: id() }), 'somente leitura lança dívida')
 await denied(beto.from('items').insert({ ...item, id: id(), photo_id: null }), 'somente leitura põe item')
@@ -133,6 +169,10 @@ await denied(beto.from('cards').insert({ group_id: gid, name: 'x' }), 'somente l
 await denied(beto.from('invoice_payments').insert({ ...pay, id: id() }), 'somente leitura paga fatura')
 await denied(beto.from('subscriptions').insert({ ...sub, id: id() }), 'somente leitura cria assinatura')
 await denied(beto.rpc('rebuild_card', { card: credit.id }), 'somente leitura refaz faturas')
+await denied(beto.from('payments').insert({ ...paid, id: id(), occurrence_id: null, debt_id: debt.id }), 'somente leitura paga')
+await denied(beto.from('fixed_expenses').insert({ ...fixo, id: id() }), 'somente leitura cria gasto fixo')
+await denied(beto.rpc('import_invoice', { p: file() }), 'somente leitura importa')
+await denied(beto.rpc('undo_import', { import: doc.id }), 'somente leitura desfaz importação')
 await denied(beto.from('expenses').insert(exp()), 'somente leitura lança')
 await good(beto.rpc('leave_group', { gid })); await good(beto.rpc('join_group', { code }))
 await denied(beto.from('expenses').insert(exp()), 'sair e voltar não escapa do somente leitura')

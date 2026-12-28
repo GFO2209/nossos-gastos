@@ -51,4 +51,27 @@ export const total = async (p, want, ms = 8000) => {
   }
   return Date.now() - t0
 }
+export const main = (p, name) => p.getByRole('button', { name, exact: true }).click()
+export const read = async (l) => (await l.textContent()).replace(/\s/g, ' ')
+/** Espera um indicador da tela chegar ao valor. */
+export const is = async (p, id, want, ms = 30_000) => {
+  for (const t0 = Date.now(); ; await p.waitForTimeout(50)) {
+    const got = await p.getByTestId(id).count() ? await read(p.getByTestId(id)) : '(ausente)'
+    if (got === want) return
+    if (Date.now() - t0 > ms) throw new Error(`${id}: esperado ${want}, na tela ${got}`)
+  }
+}
+/** Dia do grupo, n dias depois de hoje (ou antes, se negativo). */
+export const day = (n) => new Date(Date.now() + n * 864e5 - 3 * 36e5).toISOString().slice(0, 10)
+export const br = (iso) => iso.split('-').reverse().join('/')
+/** Duas pessoas no mesmo grupo. */
+export async function couple() {
+  const a = await device('Paulo'), b = await device('Lia', devices['iPhone SE'])
+  await a.goto(URL); await signup(a, 'Paulo'); await a.getByLabel('Nome do grupo').fill('Casa'); await main(a, 'Criar grupo'); await total(a, 'R$ 0,00')
+  await tab(a, 'Configurações')
+  await b.goto(`${URL}?convite=${await a.getByTestId('invite').textContent()}`); await signup(b, 'Lia'); await main(b, 'Entrar no grupo'); await total(b, 'R$ 0,00')
+  await tab(a, 'Gastos')
+  return [a, b]
+}
+export const close = (p, title) => p.getByRole('dialog', { name: title }).getByRole('button', { name: 'Fechar' }).click()
 export const ok = (t) => console.log('ok  ', t)

@@ -1,6 +1,7 @@
-import { Banknote, Car, CreditCard, QrCode, HeartPulse, House, PartyPopper, Plane, PawPrint, GraduationCap, ShoppingBag, ShoppingCart, Tag, Utensils, Wallet, Wifi, X, type LucideIcon } from 'lucide-react'
+import { Banknote, Car, CreditCard, QrCode, HeartPulse, House, PartyPopper, Plane, PawPrint, GraduationCap, ShoppingBag, ShoppingCart, Tag, Utensils, Wallet, Wifi, X, type LucideIcon, ChevronRight } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { formatBRL, formatDate, installmentCents, monthLabel, monthOf, type Expense, type Part } from '../lib/logic.ts'
+import { daysBetween, formatBRL, formatDate, installmentCents, monthLabel, monthOf, type Expense, type Part } from '../lib/logic.ts'
+import type { Due } from '../lib/plan.ts'
 import type { Card, Member, State } from '../lib/store.ts'
 
 export const ICONS: Record<string, { icon: LucideIcon; label: string }> = {
@@ -156,6 +157,34 @@ export function ExpenseRow({ expense: e, part, s: { categories, cards, members }
         ? <button className={`${cls} active:bg-sunken`} onClick={() => onEdit(e)} aria-label={`Editar ${e.description}, ${formatBRL(e.amount_cents)}`}>{body}</button>
         : <div className={cls}>{body}</div>}
     </li>
+  )
+}
+
+export const Progress = ({ percent, label, className = '' }: { percent: number; label: string; className?: string }) => (
+  <span className={`block h-2 overflow-hidden rounded-full bg-sunken ${className}`} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+    <span className="block h-full rounded-full bg-good transition-[width] duration-500" style={{ width: `${percent}%` }} />
+  </span>
+)
+
+/** Data e situação: verde pago, amarelo próximo, vermelho atrasado. Sempre com texto, não só cor. */
+export function DueTag({ due: d, today }: { due: Due; today: string }) {
+  const n = daysBetween(today, d.due)
+  const text = d.status === 'paid' ? `Pago, ${n < 0 ? 'venceu' : 'vence'} ${n === 0 ? 'hoje' : `em ${formatDate(d.due)}`}` : n < 0 ? `Atrasado desde ${formatDate(d.due)}` : n === 0 ? 'Vence hoje' : n === 1 ? 'Vence amanhã' : `Vence em ${formatDate(d.due)}`
+  const cls = d.status === 'paid' ? 'text-good' : d.status === 'late' ? 'text-danger' : n <= 2 ? 'text-soon' : 'text-muted'
+  return <span className={`block text-[15px] ${cls}`}>{text}</span>
+}
+export const PayButton = ({ name, onClick }: { name: string; onClick: () => void }) => (
+  <button className="mr-3 h-11 shrink-0 rounded-full bg-sunken px-4 text-[15px] font-semibold text-accent" aria-label={`Pagar ${name}`} onClick={onClick}>Pagar</button>
+)
+
+/** Seção que abre e fecha; o aparelho lembra a escolha. */
+export function Fold({ id, title, aside, children }: { id: string; title: string; aside?: ReactNode; children: ReactNode }) {
+  const key = `nossos-gastos-secao-${id}`
+  return (
+    <details className="fold mt-5" data-testid={`sec-${id}`} open={localStorage.getItem(key) !== 'off'} onToggle={(e) => localStorage.setItem(key, e.currentTarget.open ? 'on' : 'off')}>
+      <summary><span className="min-w-0 flex-1">{title}</span>{aside && <span className="money text-base font-semibold">{aside}</span>}<ChevronRight size={20} className="fold-mark shrink-0 text-muted transition-transform" aria-hidden /></summary>
+      <div>{children}</div>
+    </details>
   )
 }
 
